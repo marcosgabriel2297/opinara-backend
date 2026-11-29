@@ -69,8 +69,37 @@ const toDate = (value?: string): Date | undefined => {
   return Number.isNaN(date.getTime()) ? undefined : date;
 };
 
-export const toGoogleReviewReply = (reply?: GoogleReviewReplyResponse): GoogleReviewReply | undefined =>
-  reply?.comment ? { comment: reply.comment, updateTime: toDate(reply.updateTime) } : undefined;
+const TRANSLATED_MARKER = String.raw`\((?:Translated by Google|Traducido por Google)\)`;
+/** `<original>\n\n(Translated by Google)\n<traducción>` */
+const TRANSLATION_AFTER = new RegExp(String.raw`\r?\n\s*\r?\n${TRANSLATED_MARKER}[ \t]*\r?\n[\s\S]*$`);
+/** `(Translated by Google) <traducción>\n\n(Original)\n<original>` */
+const TRANSLATION_BEFORE = new RegExp(
+  String.raw`^\s*${TRANSLATED_MARKER}[\s\S]*?\r?\n\s*\r?\n\(Original\)[ \t]*\r?\n([\s\S]*)$`,
+);
+
+/**
+ * Cuando el idioma de la reseña no coincide con el que Google asocia al pedido, la API mete la
+ * traducción automática dentro del mismo `comment`, en uno de dos formatos. Se guarda solo el
+ * texto que escribió la persona. Sin marcas de traducción, el texto queda intacto.
+ */
+export const withoutGoogleTranslation = (text?: string): string | undefined => {
+  if (!text) {
+    return text;
+  }
+
+  const before = TRANSLATION_BEFORE.exec(text);
+  if (before) {
+    return before[1].trim() || text;
+  }
+
+  const original = text.replace(TRANSLATION_AFTER, '');
+  return original === text ? text : original.trim() || text;
+};
+
+export const toGoogleReviewReply = (reply?: GoogleReviewReplyResponse): GoogleReviewReply | undefined => {
+  const comment = withoutGoogleTranslation(reply?.comment);
+  return comment ? { comment, updateTime: toDate(reply?.updateTime) } : undefined;
+};
 
 export const toGoogleReview = (review: GoogleReviewResponse): GoogleReview | null => {
   if (!review.reviewId || !review.name) {
@@ -86,7 +115,7 @@ export const toGoogleReview = (review: GoogleReviewResponse): GoogleReview | nul
     name: review.name,
     starRating: STAR_RATINGS[raw] ?? 0,
     starRatingRaw: raw,
-    comment: review.comment,
+    comment: withoutGoogleTranslation(review.comment),
     reviewer: {
       // Google permite reseñas anonimas: en ese caso no manda nombre ni foto.
       displayName: review.reviewer?.isAnonymous ? undefined : review.reviewer?.displayName,

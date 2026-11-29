@@ -18,3 +18,5 @@ export { AdminLoyaltyService as Loyalty } from './admin-loyalty.service';
 export type { LoyaltyRankingRow, LoyaltyReport } from './admin-loyalty.service';
 export { AdminLoyaltyMembersService as LoyaltyMembers } from './admin-loyalty-members.service';
 export type { AdminLoyaltyEvent, AdminLoyaltyMember, AdminLoyaltyMemberDetail } from './admin-loyalty-members.service';
+export { AdminQrRequestsService as QrRequests } from './admin-qr-requests.service';
+export type { AdminQrRequestDetail, AdminQrRequestRow, QrRequestSummary } from './admin-qr-requests.service';

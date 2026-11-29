@@ -18,3 +18,7 @@ export {
 } from './admin-stats.dto';
 export { ListAdminBusinessesDto as ListBusinesses, SetBusinessPlanDto as SetPlan } from './admin-businesses.dto';
 export { ListAuditDto as ListAudit } from './admin-audit.dto';
+export {
+  ListAdminQrRequestsDto as ListQrRequests,
+  SetQrRequestStatusDto as SetQrRequestStatus,
+} from './admin-qr-requests.dto';

@@ -70,6 +70,8 @@ export enum Errors {
   CAMPAIGN_NOT_FOUND = 'CAMPAIGN_NOT_FOUND',
   CAMPAIGN_SLUG_ALREADY_EXISTS = 'CAMPAIGN_SLUG_ALREADY_EXISTS',
   CAMPAIGN_INACTIVE = 'CAMPAIGN_INACTIVE',
+  QR_REQUEST_NOT_FOUND = 'QR_REQUEST_NOT_FOUND',
+  QR_REQUEST_ALREADY_OPEN = 'QR_REQUEST_ALREADY_OPEN',
   LOCATION_NOT_REVIEWABLE = 'LOCATION_NOT_REVIEWABLE',
 
   // Fidelizacion (tarjeta de sellos)
@@ -153,6 +155,8 @@ export const ErrorMessages: Record<Errors, string> = {
   [Errors.CAMPAIGN_NOT_FOUND]: 'Campaign not found',
   [Errors.CAMPAIGN_SLUG_ALREADY_EXISTS]: 'The campaign slug is already taken for this business',
   [Errors.CAMPAIGN_INACTIVE]: 'The campaign is not active',
+  [Errors.QR_REQUEST_NOT_FOUND]: 'QR request not found',
+  [Errors.QR_REQUEST_ALREADY_OPEN]: 'The campaign already has an open QR request',
   [Errors.LOCATION_NOT_REVIEWABLE]: 'The location has no Google review link available',
 
   [Errors.LOYALTY_PROGRAM_NOT_FOUND]: 'Loyalty program not found',

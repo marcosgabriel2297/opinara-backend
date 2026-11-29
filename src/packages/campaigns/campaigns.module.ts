@@ -8,9 +8,9 @@ import {
   Campaign,
   CampaignSchema,
   CampaignsRepository,
-  QRCode,
-  QRCodeSchema,
-  QRCodesRepository,
+  QrRequest,
+  QrRequestSchema,
+  QrRequestsRepository,
   ScanEvent,
   ScanEventSchema,
   ScanEventsRepository,
@@ -21,13 +21,13 @@ import * as Services from './services';
   imports: [
     MongooseModule.forFeature([
       { name: Campaign.name, schema: CampaignSchema },
-      { name: QRCode.name, schema: QRCodeSchema },
+      { name: QrRequest.name, schema: QrRequestSchema },
       { name: ScanEvent.name, schema: ScanEventSchema },
     ]),
     LocationsModule,
   ],
   controllers: [Controllers.Campaigns, Controllers.BusinessScans],
-  providers: [Services.Campaigns, CampaignsRepository, QRCodesRepository, ScanEventsRepository],
+  providers: [Services.Campaigns, CampaignsRepository, QrRequestsRepository, ScanEventsRepository],
   // El paquete public resuelve campañas por slug para la landing anonima y registra los escaneos.
   exports: [Services.Campaigns, CampaignsRepository, ScanEventsRepository],
 })

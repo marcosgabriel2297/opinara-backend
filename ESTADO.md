@@ -88,7 +88,10 @@ DELETE /api/businesses/:businessUrn/locations/:locationUrn/reviews/:reviewUrn/re
 POST   /api/businesses/:businessUrn/campaigns                            (OWNER | ADMIN)
 GET    /api/businesses/:businessUrn/campaigns
 GET    /api/businesses/:businessUrn/campaigns/:campaignUrn
-POST   /api/businesses/:businessUrn/campaigns/:campaignUrn/qr            (OWNER | ADMIN)
+POST   /api/businesses/:businessUrn/campaigns/:campaignUrn/qr-request    (OWNER | ADMIN)
+
+GET    /api/admin/qr-requests[/summary|/:qrRequestUrn]                   (admin)
+POST   /api/admin/qr-requests/:qrRequestUrn/status                       (admin)
 
 GET    /api/public/r/:businessSlug/:campaignSlug                         (público, 302 a Google)
 
@@ -128,6 +131,25 @@ Todos tienen test de regresión.
 ## Bloqueante externo
 
 Las GBP APIs necesitan **aprobación de Google** (formulario "Application for Basic API Access"; requiere un GBP verificado hace 60+ días y sitio web). Hasta que la aprueben la cuota es **0 QPM** y no se puede probar contra la cuenta real. Las fases 4 y 5 se pueden escribir y testear completas igual, con dobles. **Conviene mandar el formulario cuanto antes: es el único bloqueante que no depende de nosotros.**
+
+## Pedidos de QR: el comercio no ve su QR
+
+Cambiado el 2026-11-29. Antes el comercio generaba el QR de la campaña (`POST …/qr`) y lo imprimía
+desde el "Estudio de impresión". Ahora lo pide y el equipo de Opinara lo imprime y se lo entrega.
+
+- **Crear una campaña ya pide el QR** (`qr_requests`, estado `PENDING`). Para las campañas
+  anteriores o para una reimpresión: `POST …/campaigns/:campaignUrn/qr-request`, idempotente
+  mientras haya uno abierto (índice único parcial: un solo `PENDING`/`IN_PROGRESS` por campaña).
+- **La API del comercio no devuelve ni el QR ni su link**: `targetUrl` y `POST …/qr` ya no existen.
+  La campaña trae `qrRequest` (el pedido más reciente, o `null`). El frontend tampoco muestra ni
+  pide el identificador (slug): lo arma el backend con el nombre.
+- **El admin** (`/api/admin/qr-requests`) lista por estado, devuelve el PNG y la URL del QR y cambia
+  el estado (`PENDING` → `IN_PROGRESS` → `DELIVERED`, con vuelta atrás). Cada cambio queda en la
+  auditoría (`QR_REQUEST_STATUS_CHANGED`). El estudio de impresión (cartel, señalador, stickers) se
+  copió al panel del admin.
+- **Las URLs no cambian**: `/r/{negocio}/{campaña}` sigue igual, los QR impresos siguen andando.
+- El QR de alta de la tarjeta de sellos no cambia: el comercio lo sigue imprimiendo.
+- `qr_codes` quedó sin uso (era un registro de QR generados); no se borra.
 
 ## QR directo a Google
 

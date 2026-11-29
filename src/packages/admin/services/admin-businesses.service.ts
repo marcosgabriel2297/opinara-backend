@@ -13,6 +13,7 @@ import { LocationSource } from '@shared/models/enums/location';
 import { BusinessPlan, DEFAULT_BUSINESS_PLAN } from '@shared/models/enums/plan';
 import { User } from '@shared/models/user';
 import { escapeRegex } from '@shared/utils';
+import { BillingStatus, billingStatusOf, Payment, PublicPayment, toPublicPayment, todayIn } from '@packages/billing';
 import { Campaign, ScanEvent } from '@packages/campaigns';
 import { GoogleConnection } from '@packages/google';
 import { Location } from '@packages/locations';
@@ -50,10 +51,14 @@ export interface AdminBusinessRow {
   reviews: ReviewStats;
   campaigns: { total: number; active: number };
   scans: number;
+  /** Si está al día y si está bloqueado por falta de pago. */
+  billing: BillingStatus;
 }
 
 export interface AdminBusinessDetail extends Omit<AdminBusinessRow, 'members' | 'locations' | 'campaigns'> {
   timezone: string | null;
+  /** Del más reciente al más viejo. */
+  payments: PublicPayment[];
   members: { urn: string; name: string; email: string; role: BusinessMemberRole; since: Date | null }[];
   locations: {
     urn: string;
@@ -92,6 +97,7 @@ export class AdminBusinessesService {
     @InjectModel(Review.name) private readonly reviewModel: Model<Review>,
     @InjectModel(ScanEvent.name) private readonly scanEventModel: Model<ScanEvent>,
     @InjectModel(GoogleConnection.name) private readonly connectionModel: Model<GoogleConnection>,
+    @InjectModel(Payment.name) private readonly paymentModel: Model<Payment>,
     private readonly audit: AdminAuditService,
   ) {}
 
@@ -181,6 +187,13 @@ export class AdminBusinessesService {
       filter.$or = [{ name: pattern }, { slug: pattern }];
     }
     if (dto.status) filter.status = dto.status;
+    // "Hoy" en Argentina: alcanza para filtrar (el estado de cada negocio usa su propia zona).
+    const today = todayIn();
+    if (dto.billing === 'blocked') filter.billingBlockedAt = { $exists: true, $ne: null };
+    if (dto.billing === 'up_to_date') filter.paidUntil = { $gte: today };
+    if (dto.billing === 'overdue') {
+      filter.$and = [{ $or: [{ paidUntil: { $exists: false } }, { paidUntil: { $lt: today } }] }];
+    }
     if (dto.google) {
       const connected = await this.connectionModel
         .distinct('businessUrn', { status: GoogleConnectionStatus.ACTIVE })
@@ -227,6 +240,7 @@ export class AdminBusinessesService {
         reviews: reviews.get(business.urn) ?? EMPTY_REVIEWS,
         campaigns: { total: campaign?.total ?? 0, active: campaign?.active ?? 0 },
         scans: campaign?.scans ?? 0,
+        billing: billingStatusOf(business),
       };
     });
 
@@ -239,7 +253,7 @@ export class AdminBusinessesService {
       return Exceptions.notFound(Errors.BUSINESS_NOT_FOUND);
     }
 
-    const [memberships, locations, campaigns, reviewsByLocation, reviewTotals, connections, recentScans] =
+    const [memberships, locations, campaigns, reviewsByLocation, reviewTotals, connections, recentScans, payments] =
       await Promise.all([
         this.memberModel
           .find({ businessUrn: urn, status: BusinessMemberStatus.ACTIVE })
@@ -255,6 +269,7 @@ export class AdminBusinessesService {
           { businessUrn: urn, scannedAt: { $gte: new Date(now.getTime() - 30 * DAY_MS) } },
           'campaignUrn',
         ),
+        this.paymentModel.find({ businessUrn: urn }).sort({ paidAt: -1, createdAt: -1 }).lean<Payment[]>().exec(),
       ]);
 
     const users = await this.usersByUrn([business.ownerUserUrn, ...memberships.map((member) => member.userUrn)]);
@@ -270,6 +285,8 @@ export class AdminBusinessesService {
       plan: business.plan ?? DEFAULT_BUSINESS_PLAN,
       timezone: business.timezone ?? null,
       createdAt: business.createdAt ?? null,
+      billing: billingStatusOf(business, now),
+      payments: payments.map(toPublicPayment),
       owner: owner ? { urn: owner.urn, name: owner.name, email: owner.email } : null,
       google: connections.get(urn) ?? null,
       reviews: reviewTotals.get(urn) ?? EMPTY_REVIEWS,

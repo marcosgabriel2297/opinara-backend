@@ -32,6 +32,7 @@ import {
 } from '@shared/models/business';
 import { USER_ENTITY, User, UserSchema } from '@shared/models/user';
 import { ADMIN_ENTITY, Admin, AdminSchema } from '@packages/admin';
+import { PAYMENT_ENTITY, Payment, PaymentSchema, todayIn } from '@packages/billing';
 import {
   CAMPAIGN_ENTITY,
   Campaign,
@@ -195,6 +196,7 @@ async function seed(): Promise<void> {
   const Admins = connection.model(Admin.name, AdminSchema);
   const Users = connection.model(User.name, UserSchema);
   const Businesses = connection.model(BusinessModel.name, BusinessSchema);
+  const Payments = connection.model(Payment.name, PaymentSchema);
   const Members = connection.model(BusinessMember.name, BusinessMemberSchema);
   const Connections = connection.model(GoogleConnection.name, GoogleConnectionSchema);
   const Locations = connection.model(Location.name, LocationSchema);
@@ -217,6 +219,7 @@ async function seed(): Promise<void> {
   await Reviews.deleteMany({});
   await Campaigns.deleteMany({});
   await QrRequests.deleteMany({});
+  await Payments.deleteMany({});
   await LoyaltyPrograms.deleteMany({});
   await LoyaltyMembers.deleteMany({});
   await LoyaltyEvents.deleteMany({});
@@ -225,7 +228,7 @@ async function seed(): Promise<void> {
   const user = async (email: string, name: string) =>
     Users.create({ urn: Urn.createUUID(USER_ENTITY), email, name, password, status: UserStatus.ACTIVE });
 
-  await Admins.create({
+  const seedAdmin = await Admins.create({
     urn: Urn.createUUID(ADMIN_ENTITY),
     email: 'admin@opinara.test',
     name: 'Admin Opinara',
@@ -252,6 +255,27 @@ async function seed(): Promise<void> {
   // El cafe tiene la tarjeta de sellos; la peluqueria, el plan de entrada (para ver el aviso del plan).
   const cafe = await business('Café de la Esquina', 'cafe-de-la-esquina', lucia, BusinessPlan.REVIEWS_LOYALTY);
   const peluqueria = await business('Peluquería Estilo', 'peluqueria-estilo', diego, BusinessPlan.REVIEWS);
+
+  // Pagos: el café al día (dos meses pagos); la peluquería con el último vencido, para ver los avisos.
+  const shift = (days: number) => todayIn(undefined, new Date(Date.now() + days * 24 * 60 * 60 * 1000));
+  const payment = async (businessUrn: string, paidAt: string, paidUntil: string, amount: number, note?: string) => {
+    await Payments.create({
+      urn: Urn.createUUID(PAYMENT_ENTITY),
+      businessUrn,
+      paidAt,
+      amount,
+      paidUntil,
+      note,
+      recordedByAdminUrn: seedAdmin.urn,
+    });
+    await Businesses.updateOne(
+      { urn: businessUrn, $or: [{ paidUntil: { $exists: false } }, { paidUntil: { $lt: paidUntil } }] },
+      { $set: { paidUntil } },
+    );
+  };
+  await payment(cafe.urn, shift(-40), shift(-10), 30000, 'Transferencia');
+  await payment(cafe.urn, shift(-10), shift(20), 30000, 'Transferencia');
+  await payment(peluqueria.urn, shift(-45), shift(-15), 25000);
 
   const member = async (businessUrn: string, userUrn: string, role: BusinessMemberRole) =>
     Members.create({

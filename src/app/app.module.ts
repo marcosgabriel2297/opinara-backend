@@ -8,6 +8,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 
 import { AdminModule } from '@packages/admin';
 import { AuthenticationModule } from '@packages/authentication';
+import { BillingModule } from '@packages/billing';
 import { BusinessesModule } from '@packages/businesses';
 import { CampaignsModule } from '@packages/campaigns';
 import { GoogleModule } from '@packages/google';
@@ -70,6 +71,7 @@ const routers = [
     PublicModule,
     MembersModule,
     LoyaltyModule,
+    BillingModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],

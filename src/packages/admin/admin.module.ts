@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { Payment, PaymentSchema } from '@packages/billing';
 import { Campaign, CampaignSchema, QrRequest, QrRequestSchema, ScanEvent, ScanEventSchema } from '@packages/campaigns';
 import { GoogleConnection, GoogleConnectionSchema } from '@packages/google';
 import { Location, LocationSchema } from '@packages/locations';
@@ -30,6 +31,7 @@ import * as Services from './services';
       { name: Location.name, schema: LocationSchema },
       { name: Campaign.name, schema: CampaignSchema },
       { name: QrRequest.name, schema: QrRequestSchema },
+      { name: Payment.name, schema: PaymentSchema },
       { name: ScanEvent.name, schema: ScanEventSchema },
       { name: GoogleConnection.name, schema: GoogleConnectionSchema },
       { name: LoyaltyProgram.name, schema: LoyaltyProgramSchema },
@@ -56,6 +58,7 @@ import * as Services from './services';
     Services.Audit,
     Services.Google,
     Services.QrRequests,
+    Services.Billing,
     AdminsRepository,
     AdminReviewsRepository,
     AdminGuard,

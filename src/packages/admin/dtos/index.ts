@@ -16,7 +16,11 @@ export {
   OverviewQueryDto as Overview,
   ScansQueryDto as Scans,
 } from './admin-stats.dto';
-export { ListAdminBusinessesDto as ListBusinesses, SetBusinessPlanDto as SetPlan } from './admin-businesses.dto';
+export {
+  ListAdminBusinessesDto as ListBusinesses,
+  RecordPaymentDto as RecordPayment,
+  SetBusinessPlanDto as SetPlan,
+} from './admin-businesses.dto';
 export { ListAuditDto as ListAudit } from './admin-audit.dto';
 export {
   ListAdminQrRequestsDto as ListQrRequests,

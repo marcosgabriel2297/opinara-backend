@@ -19,7 +19,7 @@ import { EncryptedValue } from '@shared/common/crypto';
 import { hashPassword } from '@shared/common/password';
 import { Urn } from '@shared/common/urn';
 import { BusinessMemberRole, BusinessMemberStatus, BusinessStatus } from '@shared/models/enums/business';
-import { CampaignStatus } from '@shared/models/enums/campaign';
+import { CampaignStatus, QrRequestStatus } from '@shared/models/enums/campaign';
 import { GoogleConnectionStatus } from '@shared/models/enums/google';
 import { UserStatus } from '@shared/models/enums/user';
 import {
@@ -36,16 +36,12 @@ import {
   CAMPAIGN_ENTITY,
   Campaign,
   CampaignSchema,
-  QR_CODE_ENTITY,
-  QRCode,
-  QRCodeSchema,
+  QR_REQUEST_ENTITY,
+  QrRequest,
+  QrRequestSchema,
 } from '@packages/campaigns';
 import { LOCATION_ENTITY, Location, LocationSchema } from '@packages/locations';
-import {
-  GOOGLE_CONNECTION_ENTITY,
-  GoogleConnection,
-  GoogleConnectionSchema,
-} from '@packages/google';
+import { GOOGLE_CONNECTION_ENTITY, GoogleConnection, GoogleConnectionSchema } from '@packages/google';
 import { REVIEW_ENTITY, Review, ReviewSchema } from '@packages/reviews';
 import {
   LOYALTY_MEMBER_ENTITY,
@@ -90,17 +86,71 @@ const encrypt = (plaintext: string): EncryptedValue => {
 const daysAgo = (days: number): Date => new Date(Date.now() - days * DAY_MS);
 
 const REVIEWS = [
-  { rating: 5, comment: 'Excelente atencion y el cafe de especialidad es el mejor del barrio.', author: 'Ana Pérez', days: 2 },
-  { rating: 5, comment: 'Volvimos tres veces esta semana. Las medialunas salen calentitas a las 8.', author: 'Julián Ortiz', days: 4 },
-  { rating: 4, comment: 'Muy rico todo, aunque a la hora pico cuesta conseguir mesa.', author: 'Sofía Martínez', days: 6 },
-  { rating: 2, comment: 'Esperamos 40 minutos por dos cafes. El lugar lindo pero el servicio lento.', author: 'Rodrigo Blanco', days: 9, reply: 'Rodrigo, lamentamos la demora del sabado. Sumamos una persona mas en barra para los fines de semana. Gracias por avisarnos.' },
-  { rating: 5, comment: 'El wifi anda bien y te dejan trabajar tranquilo. Mi oficina alternativa.', author: 'Camila Suárez', days: 12 },
+  {
+    rating: 5,
+    comment: 'Excelente atencion y el cafe de especialidad es el mejor del barrio.',
+    author: 'Ana Pérez',
+    days: 2,
+  },
+  {
+    rating: 5,
+    comment: 'Volvimos tres veces esta semana. Las medialunas salen calentitas a las 8.',
+    author: 'Julián Ortiz',
+    days: 4,
+  },
+  {
+    rating: 4,
+    comment: 'Muy rico todo, aunque a la hora pico cuesta conseguir mesa.',
+    author: 'Sofía Martínez',
+    days: 6,
+  },
+  {
+    rating: 2,
+    comment: 'Esperamos 40 minutos por dos cafes. El lugar lindo pero el servicio lento.',
+    author: 'Rodrigo Blanco',
+    days: 9,
+    reply:
+      'Rodrigo, lamentamos la demora del sabado. Sumamos una persona mas en barra para los fines de semana. Gracias por avisarnos.',
+  },
+  {
+    rating: 5,
+    comment: 'El wifi anda bien y te dejan trabajar tranquilo. Mi oficina alternativa.',
+    author: 'Camila Suárez',
+    days: 12,
+  },
   { rating: 3, comment: 'El cafe bien, las facturas del dia anterior.', author: null, days: 15 },
-  { rating: 5, comment: 'Atencion de diez, sobre todo Carla que siempre se acuerda de mi pedido.', author: 'Nicolás Ferrari', days: 18, reply: 'Gracias Nicolás! Le pasamos el mensaje a Carla.' },
-  { rating: 1, comment: 'Me cobraron dos veces el mismo pedido y tuve que reclamar por telefono.', author: 'Valeria Gómez', days: 22, reply: 'Valeria, ya devolvimos el importe duplicado. Disculpas por el mal momento.' },
-  { rating: 4, comment: 'Buen lugar para desayunar. El precio subio un poco ultimamente.', author: 'Tomás Rivas', days: 27 },
-  { rating: 5, comment: 'Probé el flat white y volvi al dia siguiente. Recomendadisimo.', author: 'Lucía Domínguez', days: 33 },
-  { rating: 5, comment: 'Pet friendly de verdad, le trajeron agua a mi perro sin que lo pida.', author: 'Federico Luna', days: 41 },
+  {
+    rating: 5,
+    comment: 'Atencion de diez, sobre todo Carla que siempre se acuerda de mi pedido.',
+    author: 'Nicolás Ferrari',
+    days: 18,
+    reply: 'Gracias Nicolás! Le pasamos el mensaje a Carla.',
+  },
+  {
+    rating: 1,
+    comment: 'Me cobraron dos veces el mismo pedido y tuve que reclamar por telefono.',
+    author: 'Valeria Gómez',
+    days: 22,
+    reply: 'Valeria, ya devolvimos el importe duplicado. Disculpas por el mal momento.',
+  },
+  {
+    rating: 4,
+    comment: 'Buen lugar para desayunar. El precio subio un poco ultimamente.',
+    author: 'Tomás Rivas',
+    days: 27,
+  },
+  {
+    rating: 5,
+    comment: 'Probé el flat white y volvi al dia siguiente. Recomendadisimo.',
+    author: 'Lucía Domínguez',
+    days: 33,
+  },
+  {
+    rating: 5,
+    comment: 'Pet friendly de verdad, le trajeron agua a mi perro sin que lo pida.',
+    author: 'Federico Luna',
+    days: 41,
+  },
   { rating: 4, comment: null, author: 'Marina Castro', days: 50 },
   { rating: 5, comment: 'Hicimos una reunion de trabajo y nos trataron barbaro.', author: 'Esteban Ríos', days: 58 },
   { rating: 3, comment: 'Correcto, sin mas. El tostado podria venir mas caliente.', author: null, days: 66 },
@@ -110,15 +160,32 @@ const REVIEWS = [
 const REVIEWS_PALERMO = [
   { rating: 5, comment: 'La terraza de Palermo es un golazo para el after office.', author: 'Diego Sanz', days: 3 },
   { rating: 4, comment: 'Buena musica y buen cafe. A veces tarda un poco la cocina.', author: 'Belén Torres', days: 8 },
-  { rating: 2, comment: 'Fui un martes y estaba cerrado pese a figurar abierto en Maps.', author: 'Hernán Vega', days: 14, reply: 'Hernán, ese martes cerramos por mantenimiento. Ya actualizamos los horarios en el perfil.' },
-  { rating: 5, comment: 'Excelente para ir con la notebook, hay enchufes en casi todas las mesas.', author: null, days: 20 },
+  {
+    rating: 2,
+    comment: 'Fui un martes y estaba cerrado pese a figurar abierto en Maps.',
+    author: 'Hernán Vega',
+    days: 14,
+    reply: 'Hernán, ese martes cerramos por mantenimiento. Ya actualizamos los horarios en el perfil.',
+  },
+  {
+    rating: 5,
+    comment: 'Excelente para ir con la notebook, hay enchufes en casi todas las mesas.',
+    author: null,
+    days: 20,
+  },
   { rating: 4, comment: 'Rico el brunch del domingo, conviene reservar.', author: 'Agustina Mele', days: 29 },
 ];
 
 const REVIEWS_PELUQUERIA = [
   { rating: 5, comment: 'Diego me dejo el corte impecable, muy prolijo.', author: 'Matías Pereyra', days: 5 },
   { rating: 5, comment: 'Turnos puntuales, algo que no se consigue en ningun lado.', author: 'Sol Aguirre', days: 11 },
-  { rating: 3, comment: 'El color quedo mas oscuro de lo que pedi.', author: 'Rocío Medina', days: 19, reply: 'Rocío, te esperamos para corregirlo sin cargo cuando quieras.' },
+  {
+    rating: 3,
+    comment: 'El color quedo mas oscuro de lo que pedi.',
+    author: 'Rocío Medina',
+    days: 19,
+    reply: 'Rocío, te esperamos para corregirlo sin cargo cuando quieras.',
+  },
   { rating: 5, comment: 'Muy buena onda todo el equipo.', author: 'Ignacio Prieto', days: 26 },
 ];
 
@@ -133,7 +200,7 @@ async function seed(): Promise<void> {
   const Locations = connection.model(Location.name, LocationSchema);
   const Reviews = connection.model(Review.name, ReviewSchema);
   const Campaigns = connection.model(Campaign.name, CampaignSchema);
-  const QRCodes = connection.model(QRCode.name, QRCodeSchema);
+  const QrRequests = connection.model(QrRequest.name, QrRequestSchema);
   const LoyaltyPrograms = connection.model(LoyaltyProgram.name, LoyaltyProgramSchema);
   const LoyaltyMembers = connection.model(LoyaltyMember.name, LoyaltyMemberSchema);
   const LoyaltyEvents = connection.model(LoyaltyEvent.name, LoyaltyEventSchema);
@@ -149,7 +216,7 @@ async function seed(): Promise<void> {
   await Locations.deleteMany({});
   await Reviews.deleteMany({});
   await Campaigns.deleteMany({});
-  await QRCodes.deleteMany({});
+  await QrRequests.deleteMany({});
   await LoyaltyPrograms.deleteMany({});
   await LoyaltyMembers.deleteMany({});
   await LoyaltyEvents.deleteMany({});
@@ -219,13 +286,7 @@ async function seed(): Promise<void> {
   await googleConnection(cafe.urn, lucia.urn);
   await googleConnection(peluqueria.urn, diego.urn);
 
-  const location = async (
-    businessUrn: string,
-    googleId: string,
-    title: string,
-    storeCode: string,
-    address: string,
-  ) =>
+  const location = async (businessUrn: string, googleId: string, title: string, storeCode: string, address: string) =>
     Locations.create({
       urn: Urn.createUUID(LOCATION_ENTITY),
       businessUrn,
@@ -243,7 +304,13 @@ async function seed(): Promise<void> {
       lastReviewSyncAt: daysAgo(0),
     });
 
-  const centro = await location(cafe.urn, '18273645', 'Café de la Esquina — Centro', 'CENTRO', 'Av. Corrientes 1234, CABA');
+  const centro = await location(
+    cafe.urn,
+    '18273645',
+    'Café de la Esquina — Centro',
+    'CENTRO',
+    'Av. Corrientes 1234, CABA',
+  );
   const palermo = await location(cafe.urn, '18273646', 'Café de la Esquina — Palermo', 'PALERMO', 'Gorriti 4567, CABA');
   const salon = await location(peluqueria.urn, '99881122', 'Peluquería Estilo', 'UNICA', 'Av. Rivadavia 8900, CABA');
 
@@ -262,7 +329,11 @@ async function seed(): Promise<void> {
       starRatingRaw: ['STAR_RATING_UNSPECIFIED', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE'][data.rating],
       comment: data.comment ?? undefined,
       reviewer: data.author
-        ? { displayName: data.author, profilePhotoUrl: 'https://lh3.googleusercontent.com/ficticio', isAnonymous: false }
+        ? {
+            displayName: data.author,
+            profilePhotoUrl: 'https://lh3.googleusercontent.com/ficticio',
+            isAnonymous: false,
+          }
         : { isAnonymous: true },
       googleCreateTime: daysAgo(data.days),
       googleUpdateTime: daysAgo(data.days),
@@ -280,6 +351,7 @@ async function seed(): Promise<void> {
     slug: string,
     createdBy: string,
     stats: { scans: number; googleClicks: number },
+    qrStatus: QrRequestStatus = QrRequestStatus.DELIVERED,
   ) => {
     const created = await Campaigns.create({
       urn: Urn.createUUID(CAMPAIGN_ENTITY),
@@ -292,14 +364,17 @@ async function seed(): Promise<void> {
       createdByUserUrn: createdBy,
     });
 
-    await QRCodes.create({
-      urn: Urn.createUUID(QR_CODE_ENTITY),
+    // Las que ya tienen escaneos tienen el QR impreso; una queda pendiente para ver el admin.
+    const qrChangedAt = new Date();
+    await QrRequests.create({
+      urn: Urn.createUUID(QR_REQUEST_ENTITY),
       businessUrn: loc.businessUrn,
       campaignUrn: created.urn,
-      targetUrl: `${process.env.PUBLIC_APP_BASE_URL ?? 'http://localhost:3000'}/r/${
-        loc.businessUrn === cafe.urn ? cafe.slug : peluqueria.slug
-      }/${slug}`,
-      createdByUserUrn: createdBy,
+      locationUrn: loc.urn,
+      status: qrStatus,
+      requestedByUserUrn: createdBy,
+      statusChangedAt: qrChangedAt,
+      deliveredAt: qrStatus === QrRequestStatus.DELIVERED ? qrChangedAt : undefined,
     });
 
     return created;
@@ -348,7 +423,7 @@ async function seed(): Promise<void> {
   await loyaltyMember('Ana Pérez', '+5491123456789', 'ana@cliente.test', 3);
   await loyaltyMember('Bruno Díaz', '+5491155550000', undefined, 5);
   await campaign(palermo, 'Mesas Palermo', 'mesas-palermo', martin.urn, { scans: 97, googleClicks: 97 });
-  await campaign(salon, 'Recepción', 'recepcion', diego.urn, { scans: 45, googleClicks: 45 });
+  await campaign(salon, 'Recepción', 'recepcion', diego.urn, { scans: 45, googleClicks: 45 }, QrRequestStatus.PENDING);
 
   const counts = {
     usuarios: await Users.countDocuments(),

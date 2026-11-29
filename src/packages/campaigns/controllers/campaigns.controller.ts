@@ -38,14 +38,15 @@ export class CampaignsController {
     return this.service.scansByWeek(business, query.weeks ?? DTO.DEFAULT_SCAN_WEEKS, campaignUrn);
   }
 
-  @Post('/:campaignUrn/qr')
+  /** Pide el QR impreso (o una reimpresión). El QR en sí nunca llega al comercio. */
+  @Post('/:campaignUrn/qr-request')
   @BusinessAccess(BusinessMemberRole.OWNER, BusinessMemberRole.ADMIN)
-  generateQr(
+  requestQr(
     @GetBusiness() business: Business,
     @GetUser() user: AuthenticatedUser,
     @Param('campaignUrn') campaignUrn: string,
   ) {
-    return this.service.generateQr(business, user, campaignUrn);
+    return this.service.requestQr(business, user, campaignUrn);
   }
 }
 

@@ -1,33 +1,27 @@
-import { Injectable } from '@nestjs/common';
-import { toDataURL } from 'qrcode';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { Errors } from '@shared/common/errors';
 import { Exceptions } from '@shared/common/exceptions';
 import { AuthenticatedUser } from '@shared/common/interfaces';
 import { Urn } from '@shared/common/urn';
 import { Business } from '@shared/models/business';
-import { CampaignStatus } from '@shared/models/enums/campaign';
+import { CampaignStatus, QrRequestStatus } from '@shared/models/enums/campaign';
 import { isDuplicateKeyError, slugify } from '@shared/utils';
 import { LocationsService } from '@packages/locations';
 
-import config from '../config';
 import * as DTO from '../dtos';
 import {
   CAMPAIGN_ENTITY,
   Campaign,
   CampaignsRepository,
   PublicCampaign,
-  QR_CODE_ENTITY,
-  QRCodesRepository,
+  PublicQrRequest,
+  QR_REQUEST_ENTITY,
+  QrRequest,
+  QrRequestsRepository,
   ScanEventsRepository,
 } from '../models';
 import { lastMondays } from './scan-weeks';
-
-export interface GeneratedQr {
-  targetUrl: string;
-  /** PNG en base64 listo para mostrar o descargar. */
-  pngDataUrl: string;
-}
 
 export interface ScansByWeek {
   /** Una entrada por semana, de la más vieja a la actual (lunes en la zona horaria del negocio). */
@@ -40,9 +34,11 @@ const DEFAULT_TIMEZONE = 'America/Argentina/Buenos_Aires';
 
 @Injectable()
 export class CampaignsService {
+  private readonly logger = new Logger(CampaignsService.name);
+
   constructor(
     private readonly campaignsRepository: CampaignsRepository,
-    private readonly qrCodesRepository: QRCodesRepository,
+    private readonly qrRequestsRepository: QrRequestsRepository,
     private readonly scanEventsRepository: ScanEventsRepository,
     private readonly locationsService: LocationsService,
   ) {}
@@ -103,7 +99,14 @@ export class CampaignsService {
         createdByUserUrn: user.urn,
       });
 
-      return this.toPublic(business, campaign);
+      // El QR no se muestra: crear la campaña ya es pedirlo. Si el pedido fallara, la campaña
+      // queda igual y el comercio lo puede volver a pedir desde el detalle.
+      const qrRequest = await this.openRequest(campaign, user).catch((error: unknown) => {
+        this.logger.error(`No se pudo pedir el QR de ${campaign.urn}`, error instanceof Error ? error.stack : error);
+        return null;
+      });
+
+      return this.toPublic(campaign, qrRequest);
     } catch (error) {
       if (isDuplicateKeyError(error)) {
         Exceptions.conflict(Errors.CAMPAIGN_SLUG_ALREADY_EXISTS);
@@ -115,38 +118,29 @@ export class CampaignsService {
 
   async findAll(business: Business): Promise<PublicCampaign[]> {
     const campaigns = await this.campaignsRepository.findAllForBusiness(business.urn);
+    const requests = await this.qrRequestsRepository.latestByCampaign(
+      business.urn,
+      campaigns.map((campaign) => campaign.urn),
+    );
 
-    return campaigns.map((campaign) => this.toPublic(business, campaign));
+    return campaigns.map((campaign) => this.toPublic(campaign, requests.get(campaign.urn) ?? null));
   }
 
   async findOne(business: Business, urn: string): Promise<PublicCampaign> {
-    return this.toPublic(business, await this.getOwned(business.urn, urn));
+    const campaign = await this.getOwned(business.urn, urn);
+    const requests = await this.qrRequestsRepository.latestByCampaign(business.urn, [campaign.urn]);
+
+    return this.toPublic(campaign, requests.get(campaign.urn) ?? null);
   }
 
   /**
-   * Genera el QR de la campaña. La imagen se renderiza a demanda: lo unico que hay que
-   * persistir es la URL que codifica.
+   * Pide el QR impreso: para las campañas anteriores a los pedidos o para una reimpresión. Si ya
+   * hay uno pendiente o en preparación devuelve ese, sin crear otro.
    */
-  async generateQr(business: Business, user: AuthenticatedUser, campaignUrn: string): Promise<GeneratedQr> {
+  async requestQr(business: Business, user: AuthenticatedUser, campaignUrn: string): Promise<PublicCampaign> {
     const campaign = await this.getOwned(business.urn, campaignUrn);
-    const targetUrl = this.targetUrlFor(business, campaign);
 
-    const existing = await this.qrCodesRepository.findByCampaign(business.urn, campaign.urn);
-    await this.qrCodesRepository.createOrUpdate({
-      urn: existing?.urn ?? Urn.createUUID(QR_CODE_ENTITY),
-      businessUrn: business.urn,
-      campaignUrn: campaign.urn,
-      targetUrl,
-      createdByUserUrn: user.urn,
-    });
-
-    const pngDataUrl = await toDataURL(targetUrl, {
-      errorCorrectionLevel: config.Qr.ErrorCorrectionLevel,
-      width: config.Qr.Width,
-      margin: config.Qr.Margin,
-    });
-
-    return { targetUrl, pngDataUrl };
+    return this.toPublic(campaign, await this.openRequest(campaign, user));
   }
 
   private async getOwned(businessUrn: string, urn: string): Promise<Campaign> {
@@ -162,11 +156,31 @@ export class CampaignsService {
     return campaign;
   }
 
-  private targetUrlFor(business: Business, campaign: Campaign): string {
-    return `${config.PublicAppBaseUrl}/r/${business.slug}/${campaign.slug}`;
+  /** El pedido abierto de la campaña, o uno nuevo. El índice único resuelve dos clics a la vez. */
+  private async openRequest(campaign: Campaign, user: AuthenticatedUser): Promise<QrRequest> {
+    const existing = await this.qrRequestsRepository.findOpen(campaign.businessUrn, campaign.urn);
+    if (existing) return existing;
+
+    try {
+      return await this.qrRequestsRepository.createOrUpdate({
+        urn: Urn.createUUID(QR_REQUEST_ENTITY),
+        businessUrn: campaign.businessUrn,
+        campaignUrn: campaign.urn,
+        locationUrn: campaign.locationUrn,
+        status: QrRequestStatus.PENDING,
+        requestedByUserUrn: user.urn,
+        statusChangedAt: new Date(),
+      });
+    } catch (error) {
+      const raced = isDuplicateKeyError(error)
+        ? await this.qrRequestsRepository.findOpen(campaign.businessUrn, campaign.urn)
+        : null;
+      if (raced) return raced;
+      throw error;
+    }
   }
 
-  private toPublic(business: Business, campaign: Campaign): PublicCampaign {
+  private toPublic(campaign: Campaign, qrRequest: QrRequest | null): PublicCampaign {
     return {
       urn: campaign.urn,
       name: campaign.name,
@@ -175,8 +189,15 @@ export class CampaignsService {
       status: campaign.status,
       // Campo por campo: las campañas viejas todavia tienen `feedbacks` guardado en la base.
       stats: { scans: campaign.stats.scans, googleClicks: campaign.stats.googleClicks },
-      targetUrl: this.targetUrlFor(business, campaign),
+      qrRequest: qrRequest ? toPublicQrRequest(qrRequest) : null,
       createdAt: campaign.createdAt,
     };
   }
 }
+
+const toPublicQrRequest = (request: QrRequest): PublicQrRequest => ({
+  urn: request.urn,
+  status: request.status,
+  requestedAt: request.createdAt ?? request.statusChangedAt,
+  statusChangedAt: request.statusChangedAt,
+});

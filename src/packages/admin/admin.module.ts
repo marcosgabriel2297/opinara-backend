@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
-import { Campaign, CampaignSchema, ScanEvent, ScanEventSchema } from '@packages/campaigns';
+import { Campaign, CampaignSchema, QrRequest, QrRequestSchema, ScanEvent, ScanEventSchema } from '@packages/campaigns';
 import { GoogleConnection, GoogleConnectionSchema } from '@packages/google';
 import { Location, LocationSchema } from '@packages/locations';
 import {
@@ -29,6 +29,7 @@ import * as Services from './services';
       { name: Review.name, schema: ReviewSchema },
       { name: Location.name, schema: LocationSchema },
       { name: Campaign.name, schema: CampaignSchema },
+      { name: QrRequest.name, schema: QrRequestSchema },
       { name: ScanEvent.name, schema: ScanEventSchema },
       { name: GoogleConnection.name, schema: GoogleConnectionSchema },
       { name: LoyaltyProgram.name, schema: LoyaltyProgramSchema },
@@ -36,7 +37,13 @@ import * as Services from './services';
       { name: LoyaltyEvent.name, schema: LoyaltyEventSchema },
     ]),
   ],
-  controllers: [Controllers.Accounts, Controllers.Users, Controllers.Businesses, Controllers.Reports],
+  controllers: [
+    Controllers.Accounts,
+    Controllers.Users,
+    Controllers.Businesses,
+    Controllers.Reports,
+    Controllers.QrRequests,
+  ],
   providers: [
     Services.Accounts,
     Services.Users,
@@ -48,6 +55,7 @@ import * as Services from './services';
     Services.LoyaltyMembers,
     Services.Audit,
     Services.Google,
+    Services.QrRequests,
     AdminsRepository,
     AdminReviewsRepository,
     AdminGuard,

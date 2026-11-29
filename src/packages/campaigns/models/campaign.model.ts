@@ -4,6 +4,8 @@ import { HydratedDocument } from 'mongoose';
 import { CampaignStatus } from '@shared/models/enums/campaign';
 import { Entity } from '@shared/repositories';
 
+import type { PublicQrRequest } from './qr-request.model';
+
 export const CAMPAIGN_ENTITY = 'campaign';
 
 @Schema({ _id: false })
@@ -67,7 +69,10 @@ export interface PublicCampaign {
   locationUrn: string;
   status: CampaignStatus;
   stats: CampaignStats;
-  /** URL que se imprime en el QR. */
-  targetUrl: string;
+  /**
+   * El pedido de QR más reciente. El comercio no recibe ni el QR ni su link (`/r/...`): lo
+   * imprime y lo entrega Opinara. `null` en campañas anteriores a los pedidos.
+   */
+  qrRequest: PublicQrRequest | null;
   createdAt?: Date;
 }

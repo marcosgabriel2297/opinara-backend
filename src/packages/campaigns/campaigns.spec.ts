@@ -15,7 +15,7 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
 
 describe('Campañas y QR (integracion)', () => {
   let app: INestApplication;
@@ -76,7 +76,10 @@ describe('Campañas y QR (integracion)', () => {
         'oauth_states',
         'locations',
         'campaigns',
-        'qr_codes',
+        'qr_requests',
+        'admins',
+        'sessions',
+        'admin_audit_events',
       ].map((name) => connection.collection(name).deleteMany({})),
     );
   });
@@ -88,7 +91,7 @@ describe('Campañas y QR (integracion)', () => {
       .send(payload);
 
   describe('creacion', () => {
-    it('crea la campaña con su URL publica y contadores en cero', async () => {
+    it('crea la campaña con contadores en cero y el QR ya pedido, sin QR ni link', async () => {
       const response = await create({ name: 'Mostrador Principal', locationUrn }).expect(201);
 
       expect(response.body).toMatchObject({
@@ -97,8 +100,11 @@ describe('Campañas y QR (integracion)', () => {
         locationUrn,
         status: 'ACTIVE',
         stats: { scans: 0, googleClicks: 0 },
-        targetUrl: `https://app.opinara.test/r/${businessSlug}/mostrador-principal`,
+        qrRequest: { status: 'PENDING' },
       });
+      expect(response.body).not.toHaveProperty('targetUrl');
+      expect(JSON.stringify(response.body)).not.toContain('/r/');
+      expect(await connection.collection('qr_requests').countDocuments({ campaignUrn: response.body.urn })).toBe(1);
     });
 
     it('rechaza una location sin link de Google', async () => {
@@ -197,43 +203,157 @@ describe('Campañas y QR (integracion)', () => {
     });
   });
 
-  describe('QR', () => {
-    it('genera un PNG con la URL de la campaña', async () => {
+  describe('pedido de QR (comercio)', () => {
+    const requestQr = (campaignUrn: string, auth = owner.auth, business = businessUrn) =>
+      request(app.getHttpServer())
+        .post(`/api/businesses/${business}/campaigns/${campaignUrn}/qr-request`)
+        .set('Authorization', auth);
+
+    it('el comercio ya no puede generar ni ver el QR', async () => {
       const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
-
-      const response = await request(app.getHttpServer())
-        .post(`/api/businesses/${businessUrn}/campaigns/${campaign.body.urn}/qr`)
-        .set('Authorization', owner.auth)
-        .expect(201);
-
-      expect(response.body.targetUrl).toBe(`https://app.opinara.test/r/${businessSlug}/mostrador`);
-      expect(response.body.pngDataUrl).toMatch(/^data:image\/png;base64,/);
-      expect(response.body.pngDataUrl.length).toBeGreaterThan(500);
-    });
-
-    it('regenerar no duplica el registro del QR', async () => {
-      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
-      const qr = () =>
-        request(app.getHttpServer())
-          .post(`/api/businesses/${businessUrn}/campaigns/${campaign.body.urn}/qr`)
-          .set('Authorization', owner.auth)
-          .expect(201);
-
-      await qr();
-      await qr();
-
-      expect(await connection.collection('qr_codes').countDocuments({ campaignUrn: campaign.body.urn })).toBe(1);
-    });
-
-    it('no genera el QR de una campaña ajena', async () => {
-      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
-      const ajeno = await registerUser(app);
-      const otro = await createBusiness(app, ajeno, { name: 'Negocio Vecino' });
 
       await request(app.getHttpServer())
-        .post(`/api/businesses/${otro.urn}/campaigns/${campaign.body.urn}/qr`)
-        .set('Authorization', ajeno.auth)
+        .post(`/api/businesses/${businessUrn}/campaigns/${campaign.body.urn}/qr`)
+        .set('Authorization', owner.auth)
         .expect(404);
+
+      const detalle = await request(app.getHttpServer())
+        .get(`/api/businesses/${businessUrn}/campaigns/${campaign.body.urn}`)
+        .set('Authorization', owner.auth)
+        .expect(200);
+      expect(detalle.body).not.toHaveProperty('targetUrl');
+      expect(detalle.body).not.toHaveProperty('pngDataUrl');
+    });
+
+    it('pedir de nuevo con uno abierto devuelve el mismo, aunque lleguen varios a la vez', async () => {
+      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
+
+      const respuestas = await Promise.all([
+        requestQr(campaign.body.urn),
+        requestQr(campaign.body.urn),
+        requestQr(campaign.body.urn),
+      ]);
+
+      expect(respuestas.map((r) => r.status)).toEqual([201, 201, 201]);
+      expect(new Set(respuestas.map((r) => r.body.qrRequest.urn))).toEqual(new Set([campaign.body.qrRequest.urn]));
+      expect(await connection.collection('qr_requests').countDocuments({ campaignUrn: campaign.body.urn })).toBe(1);
+    });
+
+    it('una campaña sin pedido (anterior a esta funcion) lo puede pedir', async () => {
+      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
+      await connection.collection('qr_requests').deleteMany({});
+
+      const sinPedido = await request(app.getHttpServer())
+        .get(`/api/businesses/${businessUrn}/campaigns`)
+        .set('Authorization', owner.auth)
+        .expect(200);
+      expect(sinPedido.body[0].qrRequest).toBeNull();
+
+      const pedido = await requestQr(campaign.body.urn).expect(201);
+      expect(pedido.body.qrRequest).toMatchObject({ status: 'PENDING' });
+    });
+
+    it('solo OWNER o ADMIN lo piden, y nunca sobre una campaña ajena', async () => {
+      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
+      const miembro = await registerUser(app);
+      await connection.collection('business_members').insertOne({
+        urn: 'urn:business-member:miembro-qr',
+        businessUrn,
+        userUrn: miembro.urn,
+        role: 'MEMBER',
+        status: 'ACTIVE',
+      });
+      await requestQr(campaign.body.urn, miembro.auth).expect(403);
+
+      const ajeno = await registerUser(app);
+      const otro = await createBusiness(app, ajeno, { name: 'Negocio Vecino' });
+      await requestQr(campaign.body.urn, ajeno.auth, otro.urn).expect(404);
+    });
+  });
+
+  describe('pedidos de QR (admin)', () => {
+    let adminAuth: string;
+    beforeEach(async () => {
+      adminAuth = await createAdmin(app);
+    });
+
+    const admin = () => request(app.getHttpServer());
+    const setStatus = (urn: string, status: string) =>
+      admin().post(`/api/admin/qr-requests/${urn}/status`).set('Authorization', adminAuth).send({ status });
+
+    it('el admin ve el pedido, descarga el QR y el comercio sigue el estado', async () => {
+      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
+      const requestUrn = campaign.body.qrRequest.urn;
+
+      const resumen = await admin().get('/api/admin/qr-requests/summary').set('Authorization', adminAuth).expect(200);
+      expect(resumen.body).toEqual({ PENDING: 1, IN_PROGRESS: 0, DELIVERED: 0 });
+
+      const listado = await admin()
+        .get('/api/admin/qr-requests')
+        .query({ status: 'PENDING' })
+        .set('Authorization', adminAuth)
+        .expect(200);
+      expect(listado.body).toMatchObject({ total: 1, page: 0 });
+      expect(listado.body.items[0]).toMatchObject({
+        urn: requestUrn,
+        status: 'PENDING',
+        business: { urn: businessUrn, slug: businessSlug },
+        campaign: { urn: campaign.body.urn, name: 'Mostrador' },
+        location: { urn: locationUrn },
+        requestedBy: { urn: owner.urn },
+      });
+
+      const detalle = await admin()
+        .get(`/api/admin/qr-requests/${requestUrn}`)
+        .set('Authorization', adminAuth)
+        .expect(200);
+      expect(detalle.body.targetUrl).toBe(`https://app.opinara.test/r/${businessSlug}/mostrador`);
+      expect(detalle.body.pngDataUrl).toMatch(/^data:image\/png;base64,/);
+
+      await setStatus(requestUrn, 'IN_PROGRESS').expect(200);
+      const enPreparacion = await request(app.getHttpServer())
+        .get(`/api/businesses/${businessUrn}/campaigns/${campaign.body.urn}`)
+        .set('Authorization', owner.auth)
+        .expect(200);
+      expect(enPreparacion.body.qrRequest).toMatchObject({ urn: requestUrn, status: 'IN_PROGRESS' });
+
+      const entregado = await setStatus(requestUrn, 'DELIVERED').expect(200);
+      expect(entregado.body.deliveredAt).not.toBeNull();
+
+      expect(
+        await connection.collection('admin_audit_events').countDocuments({ action: 'QR_REQUEST_STATUS_CHANGED' }),
+      ).toBe(2);
+      // Repetir el mismo estado no deja otro evento.
+      await setStatus(requestUrn, 'DELIVERED').expect(200);
+      expect(
+        await connection.collection('admin_audit_events').countDocuments({ action: 'QR_REQUEST_STATUS_CHANGED' }),
+      ).toBe(2);
+    }, 20000);
+
+    it('entregado, el comercio puede pedir una reimpresion; no se reabre el viejo si hay otro abierto', async () => {
+      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
+      const primero = campaign.body.qrRequest.urn;
+      await setStatus(primero, 'DELIVERED').expect(200);
+
+      const reimpresion = await request(app.getHttpServer())
+        .post(`/api/businesses/${businessUrn}/campaigns/${campaign.body.urn}/qr-request`)
+        .set('Authorization', owner.auth)
+        .expect(201);
+      expect(reimpresion.body.qrRequest.urn).not.toBe(primero);
+      expect(reimpresion.body.qrRequest.status).toBe('PENDING');
+
+      const reabrir = await setStatus(primero, 'PENDING').expect(409);
+      expect(reabrir.body.errorCode).toBe('QR_REQUEST_ALREADY_OPEN');
+    });
+
+    it('valida el estado, responde 404 si no existe y exige token de admin', async () => {
+      const campaign = await create({ name: 'Mostrador', locationUrn }).expect(201);
+
+      await setStatus(campaign.body.qrRequest.urn, 'PERDIDO').expect(400);
+      const inexistente = await setStatus('urn:qr-request:no-existe', 'DELIVERED').expect(404);
+      expect(inexistente.body.errorCode).toBe('QR_REQUEST_NOT_FOUND');
+
+      await admin().get('/api/admin/qr-requests').set('Authorization', owner.auth).expect(401);
     });
   });
 

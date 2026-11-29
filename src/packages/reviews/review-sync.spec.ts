@@ -27,17 +27,19 @@ describe('Sincronizacion de reviews (integracion)', () => {
   let connection: Connection;
   let close: () => Promise<void>;
   let reviewsApi: FakeGoogleReviewsAdapter;
+  let locationsApi: FakeGoogleLocationsAdapter;
   let owner: TestUser;
   let businessUrn: string;
   let locationUrn: string;
 
   beforeAll(async () => {
     reviewsApi = new FakeGoogleReviewsAdapter();
+    locationsApi = new FakeGoogleLocationsAdapter();
 
     ({ app, connection, close } = await createTestApp({ REVIEW_SYNC_ENABLED: 'false' }, [
       { token: GOOGLE_OAUTH_ADAPTER, value: new FakeGoogleOAuthAdapter() },
       { token: GOOGLE_ACCOUNTS_ADAPTER, value: new FakeGoogleAccountsAdapter() },
-      { token: GOOGLE_LOCATIONS_ADAPTER, value: new FakeGoogleLocationsAdapter() },
+      { token: GOOGLE_LOCATIONS_ADAPTER, value: locationsApi },
       { token: GOOGLE_REVIEWS_ADAPTER, value: reviewsApi },
     ]));
   }, 120000);
@@ -48,6 +50,7 @@ describe('Sincronizacion de reviews (integracion)', () => {
 
   beforeEach(async () => {
     Object.assign(reviewsApi, { error: undefined, listCalls: 0, reviews: [], failLocationId: undefined });
+    locationsApi.locations = new FakeGoogleLocationsAdapter().locations;
 
     owner = await registerUser(app);
     const business = await createBusiness(app, owner, { name: `Negocio ${Date.now()}${Math.random()}` });
@@ -233,6 +236,49 @@ describe('Sincronizacion de reviews (integracion)', () => {
         .set('Authorization', owner.auth)
         .expect(200);
       expect(listado.body.total).toBe(2);
+    });
+  });
+
+  describe('reimportar desde otra ficha de Google', () => {
+    it('si la location pasa a otra ficha con el mismo placeId, la proxima corrida es completa', async () => {
+      // Primero se importo una ficha sin reseñas (p. ej. un duplicado sin verificar) y se sincronizo.
+      await sync().expect(200);
+      expect((await location())?.lastReviewSyncAt).toBeInstanceOf(Date);
+
+      // La ficha verificada comparte el placeId: importarla adopta la misma location.
+      const [original] = locationsApi.locations;
+      locationsApi.locations = [{ ...original, name: 'locations/777', locationId: '777', title: 'Verificada' }];
+      const reimported = await request(app.getHttpServer())
+        .post(`/api/businesses/${businessUrn}/google/locations/import`)
+        .set('Authorization', owner.auth)
+        .send({ accountName: 'accounts/111', locationNames: ['locations/777'] })
+        .expect(201);
+      expect(reimported.body[0].urn).toBe(locationUrn);
+      expect((await location())?.lastReviewSyncAt).toBeUndefined();
+
+      // Sus reseñas son anteriores a la corrida de la ficha vieja: igual tienen que entrar.
+      reviewsApi.reviews = [
+        buildGoogleReview({ reviewId: 'v1', updateTime: day(1), createTime: day(1) }),
+        buildGoogleReview({ reviewId: 'v2', updateTime: day(2), createTime: day(2) }),
+      ];
+      const response = await sync().expect(200);
+
+      expect(response.body.results[0]).toMatchObject({ imported: 2, full: true });
+      expect(reviewsApi.lastRef?.locationId).toBe('777');
+      expect(await storedReviews()).toHaveLength(2);
+    });
+
+    it('reimportar la misma ficha conserva el marcador', async () => {
+      await sync().expect(200);
+      const before = (await location())?.lastReviewSyncAt;
+
+      await request(app.getHttpServer())
+        .post(`/api/businesses/${businessUrn}/google/locations/import`)
+        .set('Authorization', owner.auth)
+        .send({ accountName: 'accounts/111', locationNames: ['locations/555'] })
+        .expect(201);
+
+      expect((await location())?.lastReviewSyncAt).toEqual(before);
     });
   });
 

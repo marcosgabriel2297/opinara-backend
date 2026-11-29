@@ -130,7 +130,7 @@ export class LocationsService {
       (await this.locationsRepository.findByGoogleName(businessUrn, location.name)) ??
       (location.placeId ? await this.locationsRepository.findByPlaceId(businessUrn, location.placeId) : null);
 
-    return this.locationsRepository.createOrUpdate({
+    const saved = await this.locationsRepository.createOrUpdate({
       urn: existing?.urn ?? Urn.createUUID(LOCATION_ENTITY),
       businessUrn,
       googleAccountName: accountName,
@@ -146,5 +146,14 @@ export class LocationsService {
       source: LocationSource.GOOGLE,
       isActive: existing?.isActive ?? true,
     });
+
+    // Adoptada por placeId pero desde otra ficha de Google (un duplicado con el mismo lugar, o
+    // la manual que se importa): el marcador de la ficha anterior no sirve. Si quedara, la
+    // corrida incremental cortaria en las reseñas viejas de la ficha nueva y no traeria ninguna.
+    if (existing?.lastReviewSyncAt && existing.googleLocationName !== location.name) {
+      return (await this.locationsRepository.resetReviewSync(businessUrn, saved.urn)) ?? saved;
+    }
+
+    return saved;
   }
 }

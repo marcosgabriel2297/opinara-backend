@@ -50,6 +50,14 @@ export class LocationsRepository extends DatabaseRepository<Location> {
     return this.find({ isActive: true, source: { $ne: LocationSource.MANUAL } }, { sort: { businessUrn: 'asc' } });
   }
 
+  /**
+   * Borra el marcador de sincronizacion: la proxima corrida trae todo el historial.
+   * Se usa cuando la location pasa a apuntar a otra ficha de Google.
+   */
+  resetReviewSync(businessUrn: string, urn: string): Promise<Location | null> {
+    return this.updateOne({ businessUrn, urn }, { $unset: { lastReviewSyncAt: '' } });
+  }
+
   markReviewSync(urn: string, syncedAt: Date): Promise<Location | null> {
     return this.updateOne({ urn }, { $set: { lastReviewSyncAt: syncedAt } });
   }

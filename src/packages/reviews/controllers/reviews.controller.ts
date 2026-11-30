@@ -88,4 +88,15 @@ export class BusinessReviewsController {
   summary(@GetBusiness() business: Business) {
     return this.service.summary(business.urn);
   }
+
+  /**
+   * La consulta liviana que la app repite sola: cuándo cambió la última reseña y en cuántos segundos
+   * volver a preguntar (el intervalo del admin de día, cada 4 horas de madrugada). La app pide el
+   * listado y el resumen solo si `lastChangeAt` se movió.
+   */
+  @Get('/changes')
+  @BusinessAccess()
+  changes(@GetBusiness() business: Business) {
+    return this.service.changes(business);
+  }
 }

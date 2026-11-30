@@ -22,6 +22,7 @@ export {
   SetBusinessPlanDto as SetPlan,
 } from './admin-businesses.dto';
 export { ListAuditDto as ListAudit } from './admin-audit.dto';
+export { UpdatePlatformSettingsDto as UpdateSettings } from './admin-settings.dto';
 export {
   ListAdminQrRequestsDto as ListQrRequests,
   SetQrRequestStatusDto as SetQrRequestStatus,

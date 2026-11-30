@@ -14,6 +14,7 @@ import {
 } from '@shared/integrations/google/exports';
 import { Location, LocationsService } from '@packages/locations';
 import { GoogleTokenService } from '@packages/google';
+import { PlatformSettingsService, nextReviewsCheckSeconds } from '@packages/settings';
 import { isDuplicateKeyError } from '@shared/utils';
 
 import * as DTO from '../dtos';
@@ -35,6 +36,14 @@ export interface ReviewsSummary {
   replySuggestions: boolean;
 }
 
+/** La respuesta de `GET …/reviews/changes`: lo que la app repite sola. */
+export interface ReviewsChanges {
+  /** Cuándo cambió por última vez una reseña del negocio; `null` si no tiene ninguna. */
+  lastChangeAt: Date | null;
+  /** En cuántos segundos volver a preguntar. */
+  nextCheckInSeconds: number;
+}
+
 const roundRating = (value: number | null): number | null => (value === null ? null : Math.round(value * 100) / 100);
 
 /** Que paso con una reseña al sincronizarla. */
@@ -52,6 +61,7 @@ export class ReviewsService {
     private readonly tokenService: GoogleTokenService,
     @Inject(GOOGLE_REVIEWS_ADAPTER) private readonly reviews: GoogleReviewsAdapter,
     @Inject(REPLY_SUGGESTER) private readonly suggester: ReplySuggester,
+    private readonly settings: PlatformSettingsService,
   ) {}
 
   /**
@@ -73,6 +83,18 @@ export class ReviewsService {
     ]);
 
     return paginate(reviews.map(toPublicReview), page, limit, total);
+  }
+
+  async changes(business: { urn: string; timezone?: string }, now: Date = new Date()): Promise<ReviewsChanges> {
+    const [lastChangeAt, settings] = await Promise.all([
+      this.reviewsRepository.lastChangeAt(business.urn),
+      this.settings.get(),
+    ]);
+
+    return {
+      lastChangeAt,
+      nextCheckInSeconds: nextReviewsCheckSeconds(now, business.timezone, settings.reviewsRefreshSeconds),
+    };
   }
 
   async summary(businessUrn: string): Promise<ReviewsSummary> {

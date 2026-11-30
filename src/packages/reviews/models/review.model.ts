@@ -103,6 +103,8 @@ ReviewSchema.index({ locationUrn: 1, googleReviewId: 1 }, { unique: true });
 ReviewSchema.index({ businessUrn: 1, googleUpdateTime: -1 });
 // El listado del admin: todas las reseñas de la plataforma, de la mas nueva a la mas vieja.
 ReviewSchema.index({ googleCreateTime: -1 });
+// "¿Cambió algo?" de la app: la última reseña tocada del negocio, sin recorrer las demás.
+ReviewSchema.index({ businessUrn: 1, updatedAt: -1 });
 
 export interface PublicReview {
   urn: string;

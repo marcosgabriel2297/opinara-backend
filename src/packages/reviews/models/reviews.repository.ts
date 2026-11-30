@@ -126,6 +126,22 @@ export class ReviewsRepository extends DatabaseRepository<Review> {
     );
   }
 
+  /**
+   * Cuándo cambió por última vez alguna reseña del negocio (nueva, editada, respondida o borrada).
+   * Incluye las borradas a propósito: que desaparezca una también es un cambio. Usa el índice
+   * `businessUrn + updatedAt`, así que cuesta lo mismo con 10 reseñas que con 50.000.
+   */
+  async lastChangeAt(businessUrn: string): Promise<Date | null> {
+    const row = await this.model
+      .findOne({ businessUrn })
+      .sort({ updatedAt: -1 })
+      .select('updatedAt')
+      .lean<{ updatedAt?: Date } | null>()
+      .exec();
+
+    return row?.updatedAt ?? null;
+  }
+
   countForBusiness(businessUrn: string, filters: ReviewFilters = {}): Promise<number> {
     return this.count(this.scope(businessUrn, filters));
   }

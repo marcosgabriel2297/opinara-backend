@@ -31,3 +31,28 @@ export interface TextGenerationAdapter {
 }
 
 export const TEXT_GENERATION_ADAPTER = Symbol('TEXT_GENERATION_ADAPTER');
+
+/** De qué ventana es el límite que se alcanzó: por minuto (pasa sola) o por día (dura horas). */
+export type RateLimitWindow = 'minute' | 'day';
+
+/**
+ * El proveedor rechazó el pedido por límite de uso (HTTP 429). En el plan gratis de Groq es lo que
+ * pasa al terminarse lo gratis: no cobra, deja de responder hasta que se libera el límite.
+ */
+export class TextGenerationRateLimitError extends Error {
+  constructor(
+    readonly provider: string,
+    readonly window: RateLimitWindow,
+    /** Lo que indica el proveedor (`retry-after`); `null` si no lo dijo. */
+    readonly retryAfterSeconds: number | null,
+  ) {
+    super(`${provider}: limite de uso por ${window === 'day' ? 'dia' : 'minuto'}`);
+    this.name = 'TextGenerationRateLimitError';
+  }
+}
+
+/** `retry-after` en segundos (el formato con fecha no lo usan estos proveedores). */
+export function parseRetryAfter(value: unknown): number | null {
+  const seconds = Number(Array.isArray(value) ? value[0] : value);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : null;
+}

@@ -13,7 +13,7 @@ import {
   LoyaltyProgram,
   LoyaltyProgramSchema,
 } from '@packages/loyalty';
-import { Review, ReviewSchema } from '@packages/reviews';
+import { ReplySuggestionLimit, ReplySuggestionLimitSchema, Review, ReviewSchema } from '@packages/reviews';
 import { SettingsModule } from '@packages/settings';
 
 import * as Controllers from './controllers';
@@ -29,6 +29,7 @@ import * as Services from './services';
       { name: Admin.name, schema: AdminSchema },
       { name: AuditEvent.name, schema: AuditEventSchema },
       { name: Review.name, schema: ReviewSchema },
+      { name: ReplySuggestionLimit.name, schema: ReplySuggestionLimitSchema },
       { name: Location.name, schema: LocationSchema },
       { name: Campaign.name, schema: CampaignSchema },
       { name: QrRequest.name, schema: QrRequestSchema },
@@ -48,6 +49,7 @@ import * as Services from './services';
     Controllers.Reports,
     Controllers.QrRequests,
     Controllers.Settings,
+    Controllers.Suggestions,
   ],
   providers: [
     Services.Accounts,
@@ -62,6 +64,7 @@ import * as Services from './services';
     Services.Google,
     Services.QrRequests,
     Services.Settings,
+    Services.Suggestions,
     Services.Billing,
     AdminsRepository,
     AdminReviewsRepository,

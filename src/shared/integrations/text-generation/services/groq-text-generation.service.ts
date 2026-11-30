@@ -3,7 +3,14 @@ import { isAxiosError } from 'axios';
 
 import { HttpClientService } from '@shared/common/client';
 
-import { TextGenerationAdapter, TextGenerationRequest, TextGenerationResult } from '../adapters';
+import {
+  parseRetryAfter,
+  RateLimitWindow,
+  TextGenerationAdapter,
+  TextGenerationRateLimitError,
+  TextGenerationRequest,
+  TextGenerationResult,
+} from '../adapters';
 import config from '../config';
 
 /** Lo que se usa de la respuesta de `chat/completions` (formato de OpenAI, que Groq replica). */
@@ -12,6 +19,21 @@ interface ChatCompletionResponse {
     message?: { content?: string | null; refusal?: string | null };
     finish_reason?: string;
   }[];
+}
+
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HOUR_SECONDS = 3600;
+
+/**
+ * De qué ventana es un 429 de Groq. Su mensaje dice cuál se pasó: "on requests per day (RPD)",
+ * "on tokens per minute (TPM)". Si no lo dice, se deduce de cuánto pide esperar. Del mensaje solo
+ * se usa eso: puede repetir datos de la organización y no va al log.
+ */
+export function groqLimitWindow(message: unknown, retryAfterSeconds: number | null): RateLimitWindow {
+  const text = typeof message === 'string' ? message : '';
+  if (/per day|\((RPD|TPD)\)/i.test(text)) return 'day';
+  if (/per minute|\((RPM|TPM)\)/i.test(text)) return 'minute';
+  return retryAfterSeconds !== null && retryAfterSeconds >= HOUR_SECONDS ? 'day' : 'minute';
 }
 
 /**
@@ -60,6 +82,12 @@ export class GroqTextGenerationService implements TextGenerationAdapter {
       // Solo el estado: el cuerpo del error puede repetir el pedido.
       const status = isAxiosError(error) ? (error.response?.status ?? 'sin respuesta') : 'error';
       this.logger.warn(`Groq respondio ${String(status)} (${config.Groq.Model})`);
+
+      if (isAxiosError(error) && error.response?.status === HTTP_TOO_MANY_REQUESTS) {
+        const retryAfter = parseRetryAfter(error.response.headers['retry-after']);
+        const body = error.response.data as { error?: { message?: unknown } } | undefined;
+        throw new TextGenerationRateLimitError('groq', groqLimitWindow(body?.error?.message, retryAfter), retryAfter);
+      }
       throw error;
     }
 

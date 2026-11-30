@@ -108,17 +108,59 @@ describe('GroqTextGenerationService', () => {
     await expect(service.generate(REQUEST)).resolves.toMatchObject({ status: 'empty' });
   });
 
-  it('un error de Groq (cuota, caida) se propaga: lo traduce quien llama', async () => {
-    const { service, http } = await build({ GROQ_API_KEY: 'gsk_test' });
-    const tooMany = new AxiosError('Too Many Requests', '429', undefined, undefined, {
-      status: 429,
-      statusText: 'Too Many Requests',
-      data: {},
-      headers: {},
+  const groqError = (status: number, message?: string, headers: Record<string, string> = {}) =>
+    new AxiosError(String(status), String(status), undefined, undefined, {
+      status,
+      statusText: '',
+      data: message === undefined ? {} : { error: { message, type: 'requests', code: 'rate_limit_exceeded' } },
+      headers,
       config: { headers: new AxiosHeaders() },
     });
-    http.post.mockRejectedValue(tooMany);
 
-    await expect(service.generate(REQUEST)).rejects.toBe(tooMany);
+  it('un error de Groq que no es de límite (caída) se propaga tal cual: lo traduce quien llama', async () => {
+    const { service, http } = await build({ GROQ_API_KEY: 'gsk_test' });
+    const down = groqError(503);
+    http.post.mockRejectedValue(down);
+
+    await expect(service.generate(REQUEST)).rejects.toBe(down);
+  });
+
+  it('un 429 por el límite diario (se acabó lo gratis) avisa que es por día, con cuánto esperar', async () => {
+    const { service, http } = await build({ GROQ_API_KEY: 'gsk_test' });
+    http.post.mockRejectedValue(
+      groqError(
+        429,
+        'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_x` service tier `on_demand` on requests per day (RPD): Limit 1000, Used 1000, Requested 1. Please try again in 1m26.4s.',
+        { 'retry-after': '87' },
+      ),
+    );
+
+    const error: unknown = await service.generate(REQUEST).catch((caught: unknown) => caught);
+    // `build` recarga los módulos: la clase es otra copia, así que se compara por nombre.
+    expect(error).toMatchObject({
+      name: 'TextGenerationRateLimitError',
+      provider: 'groq',
+      window: 'day',
+      retryAfterSeconds: 87,
+    });
+  });
+
+  it('un 429 por minuto se informa como tal', async () => {
+    const { service, http } = await build({ GROQ_API_KEY: 'gsk_test' });
+    http.post.mockRejectedValue(groqError(429, 'Rate limit reached ... on tokens per minute (TPM): Limit 8000.'));
+
+    await expect(service.generate(REQUEST)).rejects.toMatchObject({ window: 'minute', retryAfterSeconds: null });
+  });
+});
+
+describe('groqLimitWindow', () => {
+  it('lee la ventana del mensaje de Groq y, si no la dice, la deduce de cuánto esperar', async () => {
+    const { groqLimitWindow } = await import('./groq-text-generation.service');
+
+    expect(groqLimitWindow('… on tokens per day (TPD): Limit 200000', 30)).toBe('day');
+    expect(groqLimitWindow('… on requests per minute (RPM): Limit 30', null)).toBe('minute');
+    expect(groqLimitWindow(undefined, 7200)).toBe('day');
+    expect(groqLimitWindow(undefined, 20)).toBe('minute');
+    expect(groqLimitWindow(undefined, null)).toBe('minute');
   });
 });

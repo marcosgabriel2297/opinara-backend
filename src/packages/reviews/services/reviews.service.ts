@@ -12,6 +12,7 @@ import {
   GoogleReviewsAdapter,
   throwAsDomainError,
 } from '@shared/integrations/google/exports';
+import { TextGenerationRateLimitError } from '@shared/integrations/text-generation/exports';
 import { Location, LocationsService } from '@packages/locations';
 import { GoogleTokenService } from '@packages/google';
 import { PlatformSettingsService, nextReviewsCheckSeconds } from '@packages/settings';
@@ -21,6 +22,7 @@ import * as DTO from '../dtos';
 import { DEFAULT_PAGE_SIZE } from '../dtos';
 import { PublicReview, REVIEW_ENTITY, Review, ReviewsRepository, toPublicReview } from '../models';
 import { REPLY_SUGGESTER, ReplySuggester } from './reply-suggester';
+import { ReplySuggestionLimits } from './reply-suggestion-limits';
 
 export interface ReviewsSummary {
   total: number;
@@ -62,6 +64,7 @@ export class ReviewsService {
     @Inject(GOOGLE_REVIEWS_ADAPTER) private readonly reviews: GoogleReviewsAdapter,
     @Inject(REPLY_SUGGESTER) private readonly suggester: ReplySuggester,
     private readonly settings: PlatformSettingsService,
+    private readonly suggestionLimits: ReplySuggestionLimits,
   ) {}
 
   /**
@@ -138,6 +141,15 @@ export class ReviewsService {
         comment: review.comment,
       });
     } catch (error) {
+      // Límite de uso del proveedor (en el plan gratis, se acabó lo gratis): mensaje propio para la
+      // persona y aviso para el admin. No es una falla nuestra, así que no va como error.
+      if (error instanceof TextGenerationRateLimitError) {
+        this.logger.warn(`Sugerencias sin cupo (${error.provider}, por ${error.window})`);
+        await this.suggestionLimits.record(error);
+        Exceptions.unavailable(
+          error.window === 'day' ? Errors.REPLY_SUGGESTIONS_DAILY_LIMIT : Errors.REPLY_SUGGESTIONS_BUSY,
+        );
+      }
       this.logger.error(`Fallo la sugerencia para ${review.urn}`, error);
       Exceptions.unavailable(Errors.REPLY_SUGGESTION_FAILED);
     }

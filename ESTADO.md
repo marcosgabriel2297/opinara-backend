@@ -130,7 +130,7 @@ Todos tienen test de regresión.
 
 ## Bloqueante externo
 
-Las GBP APIs necesitan **aprobación de Google** (formulario "Application for Basic API Access"; requiere un GBP verificado hace 60+ días y sitio web). Hasta que la aprueben la cuota es **0 QPM** y no se puede probar contra la cuenta real. Las fases 4 y 5 se pueden escribir y testear completas igual, con dobles. **Conviene mandar el formulario cuanto antes: es el único bloqueante que no depende de nosotros.**
+**Resuelto.** Las GBP APIs necesitaban la aprobación de Google (formulario "Application for Basic API Access"). Está aprobada: el 2026-11-29 se sincronizaron las reseñas reales de Acción con el proyecto `opinara-509000`. Ver `PUESTA-EN-MARCHA.md`.
 
 ## Pedidos de QR: el comercio no ve su QR
 

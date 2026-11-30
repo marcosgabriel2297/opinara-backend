@@ -103,7 +103,7 @@ depende del cron. Sin la API aprobada no aparece nunca: solo se ve en Google.
 
 **Paso B — notificaciones de Google por Pub/Sub (casi tiempo real).** Es la solución de fondo; ya
 estaba prevista como post-MVP en `ESTADO.md`. **Programado el 2026-11-06** (rama
-`notificaciones-google`), apagado con `GOOGLE_NOTIFICATIONS_ENABLED=false` hasta que aprueben la API.
+`notificaciones-google`), apagado con `GOOGLE_NOTIFICATIONS_ENABLED=false` hasta configurar Pub/Sub (la API ya está aprobada).
 Lo que falta es configurar Pub/Sub: *Avisos de reseñas por Pub/Sub* en `PUESTA-EN-MARCHA.md`. Con los
 avisos prendidos, el cron pasa solo a cada hora (respaldo), en vez de cada 5 minutos como decía el
 paso A.

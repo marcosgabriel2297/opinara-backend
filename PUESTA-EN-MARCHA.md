@@ -1,10 +1,16 @@
 # Puesta en marcha — piloto con el primer local
 
-> Última actualización: **2026-11-12**.
+> Última actualización: **2026-11-29**.
 > Estado del código: ver [`ESTADO.md`](ESTADO.md). Este documento es el **rollout**: el trámite con
 > Google, el deploy y el alta del primer negocio real.
 
 ## Dónde quedamos
+
+**API aprobada.** Comprobado el 2026-11-29: con el proyecto `opinara-509000` se conectó la cuenta de
+Acción, se importó la sucursal y se sincronizaron sus reseñas. Lo que sigue es la **Etapa 2**, con
+los avisos en tiempo real.
+
+Historial del trámite:
 
 **Basic API Access pedido el 2026-11-12.** Caso de Google **1-8095000042347**; plazo informado: 7 a 10
 días hábiles (aprox. 24 al 26 de noviembre). Datos enviados:
@@ -186,7 +192,7 @@ punta**: escaneo, opinión interna y salto al formulario de reseña del local co
       por calificación es *review gating* y Google puede restringirle el perfil); lo que mide el panel
       son escaneos, no reseñas escritas; y **las reseñas todavía no se ven en el panel** hasta la Etapa 2.
 
-### Etapa 2 — Cuando Google aprueba (~30 min, con el compañero disponible)
+### Etapa 2 — Con la API aprobada (~30 min, con el compañero disponible)
 
 - [ ] Confirmar cuota en 300 QPM y habilitar la Google My Business API.
 - [ ] **Avisos en tiempo real (Pub/Sub)**, antes de importar: así la importación ya registra la

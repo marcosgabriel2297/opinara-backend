@@ -14,6 +14,7 @@ import {
   LoyaltyProgramSchema,
 } from '@packages/loyalty';
 import { Review, ReviewSchema } from '@packages/reviews';
+import { SettingsModule } from '@packages/settings';
 
 import * as Controllers from './controllers';
 import { AdminGuard } from './guards';
@@ -38,6 +39,7 @@ import * as Services from './services';
       { name: LoyaltyMember.name, schema: LoyaltyMemberSchema },
       { name: LoyaltyEvent.name, schema: LoyaltyEventSchema },
     ]),
+    SettingsModule,
   ],
   controllers: [
     Controllers.Accounts,
@@ -45,6 +47,7 @@ import * as Services from './services';
     Controllers.Businesses,
     Controllers.Reports,
     Controllers.QrRequests,
+    Controllers.Settings,
   ],
   providers: [
     Services.Accounts,
@@ -58,6 +61,7 @@ import * as Services from './services';
     Services.Audit,
     Services.Google,
     Services.QrRequests,
+    Services.Settings,
     Services.Billing,
     AdminsRepository,
     AdminReviewsRepository,

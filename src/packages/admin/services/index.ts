@@ -21,3 +21,5 @@ export type { AdminLoyaltyEvent, AdminLoyaltyMember, AdminLoyaltyMemberDetail } 
 export { AdminQrRequestsService as QrRequests } from './admin-qr-requests.service';
 export type { AdminQrRequestDetail, AdminQrRequestRow, QrRequestSummary } from './admin-qr-requests.service';
 export { AdminBillingService as Billing } from './admin-billing.service';
+export { AdminSettingsService as Settings } from './admin-settings.service';
+export type { AdminPlatformSettings } from './admin-settings.service';

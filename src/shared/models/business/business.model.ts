@@ -40,6 +40,17 @@ export class Business implements Entity {
   @Prop({ required: false })
   logoUpdatedAt?: Date;
 
+  /**
+   * Bloqueado por falta de pago (lo pone un admin a mano). Distinto de `SUSPENDED`: corta el panel
+   * del equipo, pero los QR y la tarjeta de sellos de sus clientes siguen andando.
+   */
+  @Prop({ required: false })
+  billingBlockedAt?: Date;
+
+  /** Hasta cuándo está pago (`YYYY-MM-DD`): el mayor `paidUntil` de sus pagos. Sin pagos, no existe. */
+  @Prop({ required: false })
+  paidUntil?: string;
+
   declare createdAt?: Date;
   declare updatedAt?: Date;
 }
@@ -59,6 +70,8 @@ export interface PublicBusiness {
   plan: BusinessPlan;
   /** Lo que habilita el plan. El frontend decide por esto, nunca por el nombre del plan. */
   features: readonly Feature[];
+  /** Bloqueado por falta de pago: el frontend muestra "comunicate con administración" y los pagos. */
+  billingBlocked: boolean;
 }
 
 export const toPublicBusiness = (business: Business): PublicBusiness => ({
@@ -71,4 +84,5 @@ export const toPublicBusiness = (business: Business): PublicBusiness => ({
   logoUpdatedAt: business.logoUpdatedAt ?? null,
   plan: business.plan ?? DEFAULT_BUSINESS_PLAN,
   features: featuresOf(business.plan),
+  billingBlocked: business.billingBlockedAt !== undefined && business.billingBlockedAt !== null,
 });

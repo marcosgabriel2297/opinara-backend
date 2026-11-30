@@ -18,6 +18,7 @@ import { Urn } from '../urn';
 
 export const BUSINESS_ROLES_KEY = 'business-roles';
 export const BUSINESS_FEATURE_KEY = 'business-feature';
+export const ALLOW_BILLING_BLOCKED_KEY = 'allow-billing-blocked';
 
 export interface BusinessRequest extends Request {
   user?: AuthenticatedUser;
@@ -65,6 +66,16 @@ export class BusinessMembershipGuard implements CanActivate {
     // El business existe y el usuario pertenece: si esta suspendido, 403 es informativo y correcto.
     if (business.status === BusinessStatus.SUSPENDED) {
       return Exceptions.forbidden(Errors.BUSINESS_SUSPENDED);
+    }
+
+    // Bloqueado por falta de pago: el equipo no usa el panel, salvo lo marcado con
+    // `@AllowWhenBillingBlocked()` (ver sus pagos). Los QR y la tarjeta de sellos no pasan por acá.
+    const allowBlocked = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_BILLING_BLOCKED_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (business.billingBlockedAt && allowBlocked !== true) {
+      return Exceptions.forbidden(Errors.BUSINESS_BILLING_BLOCKED);
     }
 
     const roles = this.reflector.getAllAndOverride<BusinessMemberRole[] | undefined>(BUSINESS_ROLES_KEY, [

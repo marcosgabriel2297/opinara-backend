@@ -20,3 +20,4 @@ export { AdminLoyaltyMembersService as LoyaltyMembers } from './admin-loyalty-me
 export type { AdminLoyaltyEvent, AdminLoyaltyMember, AdminLoyaltyMemberDetail } from './admin-loyalty-members.service';
 export { AdminQrRequestsService as QrRequests } from './admin-qr-requests.service';
 export type { AdminQrRequestDetail, AdminQrRequestRow, QrRequestSummary } from './admin-qr-requests.service';
+export { AdminBillingService as Billing } from './admin-billing.service';

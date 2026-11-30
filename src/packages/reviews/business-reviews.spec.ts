@@ -15,7 +15,8 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TextGenerationRateLimitError } from '@shared/integrations/text-generation/exports';
+import { TestUser, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
 import { REPLY_SUGGESTER, ReplySuggester, ReplySuggestionInput } from './services';
 
 /** Doble de la sugerencia: nunca llama a un modelo. */
@@ -87,9 +88,18 @@ describe('Reseñas del negocio, resumen y sugerencias (integracion)', () => {
 
   afterEach(async () => {
     await Promise.all(
-      ['users', 'businesses', 'business_members', 'google_connections', 'oauth_states', 'locations', 'reviews'].map(
-        (name) => connection.collection(name).deleteMany({}),
-      ),
+      [
+        'users',
+        'admins',
+        'sessions',
+        'businesses',
+        'business_members',
+        'google_connections',
+        'oauth_states',
+        'locations',
+        'reviews',
+        'reply_suggestion_limits',
+      ].map((name) => connection.collection(name).deleteMany({})),
     );
   });
 
@@ -243,6 +253,41 @@ describe('Reseñas del negocio, resumen y sugerencias (integracion)', () => {
       suggester.error = undefined;
       suggester.result = null;
       expect((await suggest(urn).expect(503)).body.errorCode).toBe('REPLY_SUGGESTION_FAILED');
+    });
+
+    it('si se acabó lo gratis del proveedor (límite diario), lo dice con su código y el admin se entera', async () => {
+      const urn = await seedReview();
+      const adminAuth = await createAdmin(app);
+      const status = () =>
+        request(app.getHttpServer()).get('/api/admin/reply-suggestions/status').set('Authorization', adminAuth);
+
+      expect((await status().expect(200)).body).toMatchObject({ provider: 'groq', limit: null });
+
+      suggester.error = new TextGenerationRateLimitError('groq', 'day', 3600);
+      expect((await suggest(urn).expect(503)).body.errorCode).toBe('REPLY_SUGGESTIONS_DAILY_LIMIT');
+      expect((await suggest(urn).expect(503)).body.errorCode).toBe('REPLY_SUGGESTIONS_DAILY_LIMIT');
+
+      const { body } = await status().expect(200);
+      expect(body.limit).toMatchObject({ window: 'day', hits: 2, active: true, recent: true });
+      // Se libera en lo que dijo el proveedor (una hora), no antes.
+      const wait = Date.parse(body.limit.retryAt) - Date.parse(body.limit.lastHitAt);
+      expect(wait).toBe(3600 * 1000);
+      suggester.error = undefined;
+    });
+
+    it('si es el límite por minuto, pide probar en un rato', async () => {
+      const urn = await seedReview();
+      suggester.error = new TextGenerationRateLimitError('groq', 'minute', null);
+
+      expect((await suggest(urn).expect(503)).body.errorCode).toBe('REPLY_SUGGESTIONS_BUSY');
+      suggester.error = undefined;
+    });
+
+    it('el estado de las sugerencias es solo para admins', async () => {
+      await request(app.getHttpServer())
+        .get('/api/admin/reply-suggestions/status')
+        .set('Authorization', owner.auth)
+        .expect(401);
     });
 
     it('la reseña tiene que ser de esa sucursal', async () => {

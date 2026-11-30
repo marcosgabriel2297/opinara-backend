@@ -68,6 +68,10 @@ export enum Errors {
   REVIEW_REPLY_NOT_FOUND = 'REVIEW_REPLY_NOT_FOUND',
   REPLY_SUGGESTIONS_UNAVAILABLE = 'REPLY_SUGGESTIONS_UNAVAILABLE',
   REPLY_SUGGESTION_FAILED = 'REPLY_SUGGESTION_FAILED',
+  /** El proveedor de IA llegó a su límite por minuto: se libera solo en segundos. */
+  REPLY_SUGGESTIONS_BUSY = 'REPLY_SUGGESTIONS_BUSY',
+  /** El proveedor de IA llegó a su límite diario (el plan gratis): vuelve en unas horas. */
+  REPLY_SUGGESTIONS_DAILY_LIMIT = 'REPLY_SUGGESTIONS_DAILY_LIMIT',
 
   // Campañas
   CAMPAIGN_NOT_FOUND = 'CAMPAIGN_NOT_FOUND',
@@ -157,6 +161,8 @@ export const ErrorMessages: Record<Errors, string> = {
   [Errors.REVIEW_REPLY_NOT_FOUND]: 'The review has no reply',
   [Errors.REPLY_SUGGESTIONS_UNAVAILABLE]: 'Reply suggestions are not configured on this server',
   [Errors.REPLY_SUGGESTION_FAILED]: 'Could not suggest a reply right now, write it or try again',
+  [Errors.REPLY_SUGGESTIONS_BUSY]: 'Too many reply suggestions right now, try again in a minute',
+  [Errors.REPLY_SUGGESTIONS_DAILY_LIMIT]: 'The daily limit of reply suggestions was reached, try again later',
 
   [Errors.CAMPAIGN_NOT_FOUND]: 'Campaign not found',
   [Errors.CAMPAIGN_SLUG_ALREADY_EXISTS]: 'The campaign slug is already taken for this business',

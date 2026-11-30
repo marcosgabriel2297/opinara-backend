@@ -22,4 +22,6 @@ export { AdminQrRequestsService as QrRequests } from './admin-qr-requests.servic
 export type { AdminQrRequestDetail, AdminQrRequestRow, QrRequestSummary } from './admin-qr-requests.service';
 export { AdminBillingService as Billing } from './admin-billing.service';
 export { AdminSettingsService as Settings } from './admin-settings.service';
+export { AdminSuggestionsService as Suggestions } from './admin-suggestions.service';
+export type { ReplySuggestionsStatus } from './admin-suggestions.service';
 export type { AdminPlatformSettings } from './admin-settings.service';

@@ -81,6 +81,7 @@ describe('Negocios y escaneos en el panel del admin (integracion)', () => {
         status: 'ACTIVE',
         refreshToken: { ciphertext: 'secreto', iv: 'x', tag: 'y', keyVersion: 1 },
         connectedAt: ago(90),
+        notificationAccounts: [{ accountName: 'accounts/1', status: 'CONFLICT', checkedAt: ago(1) }],
       },
     ]);
     await connection.collection('locations').insertMany([
@@ -233,6 +234,10 @@ describe('Negocios y escaneos en el panel del admin (integracion)', () => {
         reviews: { total: 3 },
         scans: 38,
       });
+      // Los avisos de Google por cuenta: acá otra herramienta ya tenía el topic.
+      expect(body.google.notifications).toEqual([
+        { accountName: 'accounts/1', status: 'CONFLICT', checkedAt: expect.any(String) },
+      ]);
       expect(body.members.map((member: { email: string; role: string }) => [member.email, member.role])).toEqual([
         ['lucia@opinara.test', 'OWNER'],
         ['martin@opinara.test', 'MEMBER'],

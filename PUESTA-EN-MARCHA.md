@@ -208,10 +208,12 @@ punta**: escaneo, opinión interna y salto al formulario de reseña del local co
 
 Google empuja un aviso por cada reseña nueva o editada y Opinara sincroniza **solo esa sucursal**.
 **Costo:** la API de Business Profile es gratis; Pub/Sub tiene una capa gratuita de 10 GB por mes y cada
-aviso pesa unos pocos KB, así que en la práctica es cero. Igual conviene una alerta de presupuesto.
+aviso pesa unos pocos KB, así que en la práctica es cero. Pub/Sub sí pide una **cuenta de
+facturación** (tarjeta) vinculada al proyecto: conviene una alerta de presupuesto baja (por ejemplo,
+USD 1).
 
 ```bash
-P=opinara
+P=opinara-509000
 API=https://api.opinara.com.ar/api/google/notifications
 gcloud services enable pubsub.googleapis.com --project=$P
 
@@ -235,9 +237,9 @@ Variables del backend (`.env.prod`) y reiniciar:
 
 ```
 GOOGLE_NOTIFICATIONS_ENABLED=true
-GOOGLE_NOTIFICATIONS_TOPIC=projects/opinara/topics/gbp-reviews
+GOOGLE_NOTIFICATIONS_TOPIC=projects/opinara-509000/topics/gbp-reviews
 GOOGLE_NOTIFICATIONS_AUDIENCE=https://api.opinara.com.ar/api/google/notifications
-GOOGLE_NOTIFICATIONS_PUSH_SERVICE_ACCOUNT=pubsub-push@opinara.iam.gserviceaccount.com
+GOOGLE_NOTIFICATIONS_PUSH_SERVICE_ACCOUNT=pubsub-push@opinara-509000.iam.gserviceaccount.com
 ```
 
 - El endpoint rechaza con 401 todo lo que no venga firmado por esa cuenta de servicio y con esa
@@ -248,10 +250,11 @@ GOOGLE_NOTIFICATIONS_PUSH_SERVICE_ACCOUNT=pubsub-push@opinara.iam.gserviceaccoun
   location`, mirar el mensaje en la consola de Pub/Sub y ajustar `GooglePushService.parse`.
 - **Un solo topic por cuenta de Google.** Si el negocio ya usa otra herramienta que configuró sus
   avisos, Opinara no la pisa: la cuenta queda en `CONFLICT` (en `google_connections.notificationAccounts`)
-  y ese negocio se sincroniza solo con el cron.
+  y ese negocio se sincroniza solo con el cron. El admin lo muestra en el detalle del negocio
+  (Google Business Profile → *Avisos de reseñas*).
 - Si la suscripción da error de token, falta que el agente de Pub/Sub pueda firmar como la cuenta de
   servicio: rol `roles/iam.serviceAccountTokenCreator` para
-  `service-<NÚMERO_DE_PROYECTO>@gcp-sa-pubsub.iam.gserviceaccount.com`.
+  `service-819004417413@gcp-sa-pubsub.iam.gserviceaccount.com`.
 
 ### Etapa 3 — Dejar de ser piloto
 

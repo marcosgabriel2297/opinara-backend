@@ -8,7 +8,7 @@ import { Paginated, paginate } from '@shared/common/interfaces';
 import { Business, BusinessMember } from '@shared/models/business';
 import { BusinessMemberRole, BusinessMemberStatus, BusinessStatus } from '@shared/models/enums/business';
 import { CampaignStatus } from '@shared/models/enums/campaign';
-import { GoogleConnectionStatus } from '@shared/models/enums/google';
+import { GoogleConnectionStatus, GoogleNotificationsStatus } from '@shared/models/enums/google';
 import { LocationSource } from '@shared/models/enums/location';
 import { BusinessPlan, DEFAULT_BUSINESS_PLAN } from '@shared/models/enums/plan';
 import { User } from '@shared/models/user';
@@ -35,6 +35,8 @@ interface GoogleState {
   status: GoogleConnectionStatus;
   connectedAt: Date | null;
   lastSyncAt: Date | null;
+  /** Avisos de reseñas en tiempo real, por cuenta de Google. Vacío: nunca se registraron. */
+  notifications: { accountName: string; status: GoogleNotificationsStatus; checkedAt: Date }[];
 }
 
 export interface AdminBusinessRow {
@@ -400,8 +402,8 @@ export class AdminBusinessesService {
     const [rows, synced] = await Promise.all([
       this.connectionModel
         .find({ businessUrn: { $in: urns } })
-        .select('businessUrn status connectedAt')
-        .lean<Pick<GoogleConnection, 'businessUrn' | 'status' | 'connectedAt'>[]>()
+        .select('businessUrn status connectedAt notificationAccounts')
+        .lean<Pick<GoogleConnection, 'businessUrn' | 'status' | 'connectedAt' | 'notificationAccounts'>[]>()
         .exec(),
       this.locationModel
         .aggregate<{ _id: string; lastSyncAt: Date | null }>([
@@ -418,6 +420,11 @@ export class AdminBusinessesService {
           status: row.status,
           connectedAt: row.connectedAt ?? null,
           lastSyncAt: lastSync.get(row.businessUrn) ?? null,
+          notifications: (row.notificationAccounts ?? []).map(({ accountName, status, checkedAt }) => ({
+            accountName,
+            status,
+            checkedAt,
+          })),
         },
       ]),
     );

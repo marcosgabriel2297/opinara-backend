@@ -169,7 +169,7 @@ describe('Pagos y bloqueo por falta de pago (integracion)', () => {
     expect(await audits('BUSINESS_BILLING_UNBLOCKED')).toBe(1);
   });
 
-  it('bloqueado: el QR impreso sigue llevando a Google', async () => {
+  it('bloqueado: el QR impreso da 404 y no cuenta el escaneo; al desbloquear vuelve a Google', async () => {
     const { body } = await http()
       .post(`/api/businesses/${businessUrn}/google/connect`)
       .set('Authorization', owner.auth)
@@ -191,6 +191,15 @@ describe('Pagos y bloqueo por falta de pago (integracion)', () => {
 
     await block('billing-block').expect(200);
 
+    const bloqueado = await http().get(`/api/public/r/${businessSlug}/mostrador`).expect(404);
+    expect(bloqueado.headers['content-type']).toContain('text/html');
+    expect(bloqueado.headers['cache-control']).toBe('no-store');
+    expect(bloqueado.text).toContain('Este código no está disponible');
+    const campaign = await connection.collection('campaigns').findOne({ businessUrn });
+    expect(campaign?.stats.scans).toBe(0);
+    expect(await connection.collection('scan_events').countDocuments({ businessUrn })).toBe(0);
+
+    await block('billing-unblock').expect(200);
     const scan = await http().get(`/api/public/r/${businessSlug}/mostrador`).expect(302);
     expect(scan.headers.location).toContain('search.google.com');
   }, 20000);

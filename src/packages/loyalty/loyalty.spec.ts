@@ -409,6 +409,17 @@ describe('Fidelizacion: tarjeta de sellos (integracion)', () => {
       await register(program.slug).expect(404);
     });
 
+    it('un negocio bloqueado por falta de pago no admite altas (404)', async () => {
+      const program = await createProgram();
+      await connection
+        .collection('businesses')
+        .updateOne({ urn: business.urn }, { $set: { billingBlockedAt: new Date() } });
+
+      await http().get(`/api/public/loyalty/${business.slug}/${program.slug}`).expect(404);
+      await register(program.slug).expect(404);
+      expect(await connection.collection('loyalty_members').countDocuments()).toBe(0);
+    });
+
     it('reenviar el link responde igual exista o no la tarjeta', async () => {
       const program = await createProgram();
       const { body } = await register(program.slug, { email: 'ana@mail.test' }).expect(201);

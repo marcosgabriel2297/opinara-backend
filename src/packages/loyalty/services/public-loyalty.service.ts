@@ -282,6 +282,8 @@ export class PublicLoyaltyService {
   private isOpen(resolved: ResolvedProgram): boolean {
     return (
       resolved.business.status === BusinessStatus.ACTIVE &&
+      // Bloqueado por falta de pago: el QR de alta deja de andar (las tarjetas ya dadas, no).
+      !resolved.business.billingBlockedAt &&
       hasFeature(resolved.business.plan, Feature.LOYALTY) &&
       isOperable(resolved)
     );

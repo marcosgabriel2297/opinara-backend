@@ -1,6 +1,6 @@
-import { Controller, Get, Query, Res, UseFilters } from '@nestjs/common';
+import { Controller, Get, Query, Req, Res, UseFilters } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 
 import { Errors } from '@shared/common/errors';
 import { Exceptions } from '@shared/common/exceptions';
@@ -8,6 +8,7 @@ import { GoogleConfig } from '@shared/integrations/google/exports';
 
 import config from '../config';
 import * as DTO from '../dtos';
+import { clearOAuthBrowserCookie, readOAuthBrowserCookie } from '../oauth-browser-binding';
 import * as Services from '../services';
 import { GoogleOAuthCallbackFilter } from './google-oauth-callback.filter';
 
@@ -25,7 +26,15 @@ export class GoogleOAuthController {
   @Throttle(CALLBACK_THROTTLE)
   // Cualquier error vuelve al frontend con `?error=CODIGO` en vez de dejar al dueño en un JSON.
   @UseFilters(GoogleOAuthCallbackFilter)
-  async callback(@Query() query: DTO.OAuthCallback, @Res({ passthrough: true }) response: Response) {
+  async callback(
+    @Query() query: DTO.OAuthCallback,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    // La cookie es de un solo uso, salga bien o mal: un nuevo intento arranca de nuevo desde "Conectar".
+    const browserNonce = readOAuthBrowserCookie(request);
+    clearOAuthBrowserCookie(response);
+
     // El usuario cancelo el consentimiento en la pantalla de Google.
     if (query.error) {
       return this.finish(response, false, Errors.GOOGLE_PERMISSION_DENIED);
@@ -35,7 +44,7 @@ export class GoogleOAuthController {
       Exceptions.badRequest(Errors.GOOGLE_INVALID_OAUTH_STATE);
     }
 
-    await this.connections.completeAuthorization(query.code, query.state);
+    await this.connections.completeAuthorization(query.code, query.state, browserNonce);
 
     return this.finish(response, true);
   }

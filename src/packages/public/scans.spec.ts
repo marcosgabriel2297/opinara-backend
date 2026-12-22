@@ -16,7 +16,7 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createBusiness, registerUser } from '../../../test/helpers';
 
 const TIMEZONE = 'America/Argentina/Buenos_Aires';
 
@@ -49,14 +49,7 @@ describe('Escaneos por semana (integracion)', () => {
     businessUrn = business.urn;
     businessSlug = business.slug;
 
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state: new URL(body.authorizationUrl).searchParams.get('state') ?? '' })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
     const imported = await request(app.getHttpServer())
       .post(`/api/businesses/${businessUrn}/google/locations/import`)
       .set('Authorization', owner.auth)

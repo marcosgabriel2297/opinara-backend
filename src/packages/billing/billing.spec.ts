@@ -15,7 +15,7 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
 import { todayIn } from './services/billing-status';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -170,14 +170,7 @@ describe('Pagos y bloqueo por falta de pago (integracion)', () => {
   });
 
   it('bloqueado: el QR impreso da 404 y no cuenta el escaneo; al desbloquear vuelve a Google', async () => {
-    const { body } = await http()
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    await http()
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state: new URL(body.authorizationUrl).searchParams.get('state') ?? '' })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
     const imported = await http()
       .post(`/api/businesses/${businessUrn}/google/locations/import`)
       .set('Authorization', owner.auth)

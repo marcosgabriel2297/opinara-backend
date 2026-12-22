@@ -87,3 +87,28 @@ export const createBusiness = async (
 
   return { urn: response.body.urn, slug: response.body.slug };
 };
+
+/**
+ * La cookie que deja `POST /google/connect` para ligar el flujo OAuth al navegador, lista para
+ * mandarla en el callback (`Cookie: nombre=valor`). Vacio si no vino.
+ */
+export const oauthCookieFrom = (response: { headers: Record<string, unknown> }): string => {
+  const raw = response.headers['set-cookie'];
+  const cookies = Array.isArray(raw) ? (raw as string[]) : typeof raw === 'string' ? [raw] : [];
+  const cookie = cookies.find((value) => value.startsWith('opinara_google_oauth='));
+  return cookie?.split(';')[0] ?? '';
+};
+
+/** Conecta Google como lo hace el navegador del dueño: inicia el flujo y vuelve con su cookie. */
+export const connectGoogle = async (app: INestApplication, user: TestUser, businessUrn: string): Promise<void> => {
+  const started = await request(app.getHttpServer())
+    .post(`/api/businesses/${businessUrn}/google/connect`)
+    .set('Authorization', user.auth)
+    .expect(201);
+
+  await request(app.getHttpServer())
+    .get('/api/auth/google/callback')
+    .set('Cookie', oauthCookieFrom(started))
+    .query({ code: 'codigo-valido', state: new URL(started.body.authorizationUrl).searchParams.get('state') ?? '' })
+    .expect(200);
+};

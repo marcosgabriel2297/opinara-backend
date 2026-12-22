@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post, Query, Res } from '@nestjs/common';
+import { Response } from 'express';
 
 import { BusinessAccess, GetBusiness, GetUser } from '@shared/common/decorators';
 import { AuthenticatedUser } from '@shared/common/interfaces';
@@ -6,6 +7,8 @@ import { Business } from '@shared/models/business';
 import { BusinessMemberRole } from '@shared/models/enums/business';
 
 import * as DTO from '../dtos';
+import { AuthorizationRequest } from '../interfaces';
+import { setOAuthBrowserCookie } from '../oauth-browser-binding';
 import * as Services from '../services';
 
 /**
@@ -19,10 +22,17 @@ export class GoogleConnectionsController {
     private readonly profile: Services.Profile,
   ) {}
 
+  /** El nonce que liga el flujo a este navegador va en una cookie `HttpOnly`, no en el cuerpo. */
   @Post('/connect')
   @BusinessAccess(BusinessMemberRole.OWNER)
-  connect(@GetBusiness() business: Business, @GetUser() user: AuthenticatedUser) {
-    return this.connections.startAuthorization(business, user);
+  async connect(
+    @GetBusiness() business: Business,
+    @GetUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<AuthorizationRequest> {
+    const { browserNonce, ...authorization } = await this.connections.startAuthorization(business, user);
+    setOAuthBrowserCookie(response, browserNonce);
+    return authorization;
   }
 
   @Get('/connection')

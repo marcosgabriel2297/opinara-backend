@@ -15,7 +15,7 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createBusiness, registerUser } from '../../../test/helpers';
 
 /**
  * Alta manual de sucursales: la via para operar el QR antes de que Google apruebe el
@@ -77,14 +77,7 @@ describe('Alta manual de sucursales (integracion)', () => {
 
   /** Conecta Google e importa `locations/555`, que comparte placeId con el alta manual. */
   const importFromGoogle = async () => {
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state: new URL(body.authorizationUrl).searchParams.get('state') ?? '' })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
 
     return request(app.getHttpServer())
       .post(`/api/businesses/${businessUrn}/google/locations/import`)

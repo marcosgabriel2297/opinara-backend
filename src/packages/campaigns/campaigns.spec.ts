@@ -15,7 +15,7 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
 
 describe('Campañas y QR (integracion)', () => {
   let app: INestApplication;
@@ -47,14 +47,7 @@ describe('Campañas y QR (integracion)', () => {
     businessUrn = business.urn;
     businessSlug = business.slug;
 
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state: new URL(body.authorizationUrl).searchParams.get('state') ?? '' })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
 
     // locations/555 tiene newReviewUri; locations/666 no.
     const imported = await request(app.getHttpServer())
@@ -142,14 +135,7 @@ describe('Campañas y QR (integracion)', () => {
 
       const otroDueno = await registerUser(app);
       const otro = await createBusiness(app, otroDueno, { name: 'Bar Vecino' });
-      const { body } = await request(app.getHttpServer())
-        .post(`/api/businesses/${otro.urn}/google/connect`)
-        .set('Authorization', otroDueno.auth)
-        .expect(201);
-      await request(app.getHttpServer())
-        .get('/api/auth/google/callback')
-        .query({ code: 'codigo-valido', state: new URL(body.authorizationUrl).searchParams.get('state') ?? '' })
-        .expect(200);
+      await connectGoogle(app, otroDueno, otro.urn);
       const imported = await request(app.getHttpServer())
         .post(`/api/businesses/${otro.urn}/google/locations/import`)
         .set('Authorization', otroDueno.auth)

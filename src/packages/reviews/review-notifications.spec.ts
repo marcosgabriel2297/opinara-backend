@@ -25,7 +25,7 @@ import {
   buildGoogleReview,
   buildPubSubPush,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createBusiness, registerUser } from '../../../test/helpers';
 import { ReviewSyncQueue } from './services';
 
 const TOPIC = 'projects/opinara/topics/gbp-reviews';
@@ -67,15 +67,7 @@ describe('Avisos de Google en tiempo real (integracion)', () => {
   });
 
   const connectAndImport = async (user: TestUser, urn: string): Promise<string> => {
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${urn}/google/connect`)
-      .set('Authorization', user.auth)
-      .expect(201);
-    const state = new URL(body.authorizationUrl).searchParams.get('state') ?? '';
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state })
-      .expect(200);
+    await connectGoogle(app, user, urn);
 
     const imported = await request(app.getHttpServer())
       .post(`/api/businesses/${urn}/google/locations/import`)

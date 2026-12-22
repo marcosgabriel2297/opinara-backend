@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, RouterModule } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
@@ -21,6 +21,7 @@ import { ReviewsModule } from '@packages/reviews';
 import { CryptoModule } from '@shared/common/crypto';
 import { FiltersModule } from '@shared/common/filters';
 import { MailerModule } from '@shared/common/mailer';
+import { OriginAuthMiddleware } from '@shared/common/origin';
 import { AppThrottlerGuard } from '@shared/common/throttling';
 import SharedConfig from '@shared/config';
 import { validate } from '@shared/config/env.validation';
@@ -76,4 +77,9 @@ const routers = [
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /** Antes que todo lo demas: lo que no llega por Cloudflare no llega a ningun controller. */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(OriginAuthMiddleware).forRoutes('{*splat}');
+  }
+}

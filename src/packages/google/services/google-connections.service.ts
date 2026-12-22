@@ -25,7 +25,7 @@ import {
   PublicGoogleConnection,
   toPublicConnection,
 } from '../models';
-import { AuthorizationRequest, CallbackResult } from '../interfaces';
+import { CallbackResult, StartedAuthorization } from '../interfaces';
 import { GoogleNotificationSettingsService } from './google-notification-settings.service';
 import { GoogleTokenService } from './google-token.service';
 
@@ -45,37 +45,51 @@ export class GoogleConnectionsService {
   ) {}
 
   /**
-   * Paso 1 del flujo: genera un `state` de un solo uso ligado al business y al usuario,
-   * y devuelve la URL de consentimiento de Google.
+   * Paso 1 del flujo: genera un `state` de un solo uso ligado al business y al usuario, y un nonce
+   * para la cookie del navegador que lo inicia (ver `oauth-browser-binding.ts`). Devuelve la URL de
+   * consentimiento de Google.
    */
-  async startAuthorization(business: Business, user: AuthenticatedUser): Promise<AuthorizationRequest> {
+  async startAuthorization(business: Business, user: AuthenticatedUser): Promise<StartedAuthorization> {
     if (!this.oauth.isConfigured()) {
       Exceptions.unavailable(Errors.GOOGLE_NOT_CONFIGURED);
     }
 
     const state = this.cryptoService.randomToken(config.State.Bytes);
+    const browserNonce = this.cryptoService.randomToken(config.State.Bytes);
     const expiresAt = new Date(Date.now() + config.State.TtlSeconds * MILLIS);
 
     await this.statesRepository.createOrUpdate({
       urn: Urn.createUUID(OAUTH_STATE_ENTITY),
       stateHash: this.hash(state),
+      browserNonceHash: this.hash(browserNonce),
       businessUrn: business.urn,
       userUrn: user.urn,
       expiresAt,
     });
 
-    return { authorizationUrl: this.oauth.buildAuthorizationUrl(state), expiresAt };
+    return { authorizationUrl: this.oauth.buildAuthorizationUrl(state), expiresAt, browserNonce };
   }
 
   /**
-   * Paso 2: Google redirige el browser aca. El endpoint es publico, asi que el `state`
-   * es lo unico que prueba que este callback corresponde a un flujo que iniciamos nosotros.
+   * Paso 2: Google redirige el browser aca. El endpoint es publico: el `state` prueba que el flujo
+   * lo iniciamos nosotros, y el nonce de la cookie, que vuelve el mismo navegador que lo inicio.
    */
-  async completeAuthorization(code: string, state: string): Promise<CallbackResult> {
+  async completeAuthorization(code: string, state: string, browserNonce: string | undefined): Promise<CallbackResult> {
     const pending = await this.statesRepository.consume(this.hash(state));
 
     // Inexistente, ya usado o vencido: los tres casos son el mismo error.
     if (!pending || pending.expiresAt.getTime() < Date.now()) {
+      Exceptions.badRequest(Errors.GOOGLE_INVALID_OAUTH_STATE);
+    }
+
+    // Otro navegador (un link de consentimiento reenviado) o un state anterior a la cookie. El state
+    // ya quedo consumido: el link de quien lo reenvio tampoco sirve mas.
+    if (
+      !browserNonce ||
+      !pending.browserNonceHash ||
+      !this.cryptoService.safeEquals(this.hash(browserNonce), pending.browserNonceHash)
+    ) {
+      this.logger.warn(`OAuth callback from a different browser rejected for business ${pending.businessUrn}`);
       Exceptions.badRequest(Errors.GOOGLE_INVALID_OAUTH_STATE);
     }
 

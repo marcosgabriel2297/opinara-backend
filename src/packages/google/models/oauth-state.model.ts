@@ -25,6 +25,14 @@ export class OAuthState implements Entity {
   @Prop({ required: true })
   userUrn!: string;
 
+  /**
+   * Hash del nonce que quedo en la cookie del navegador que inicio el flujo (ver
+   * `oauth-browser-binding.ts`). Opcional solo por los states anteriores a este campo: un state
+   * sin el se rechaza igual en el callback.
+   */
+  @Prop({ required: false })
+  browserNonceHash?: string;
+
   @Prop({ required: true })
   expiresAt!: Date;
 

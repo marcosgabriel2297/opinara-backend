@@ -19,7 +19,7 @@ import {
   FakeGoogleLocationsAdapter,
   FakeGoogleOAuthAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, createBusiness, oauthCookieFrom, registerUser } from '../../../test/helpers';
 
 const hash = (state: string): string => createHash('sha256').update(state, 'utf8').digest('base64');
 
@@ -75,11 +75,20 @@ describe('Google (integracion)', () => {
     );
   });
 
-  const connect = (user: TestUser = owner, businessUrn: string = business.urn) =>
-    request(app.getHttpServer()).post(`/api/businesses/${businessUrn}/google/connect`).set('Authorization', user.auth);
+  /** La cookie del ultimo `connect`: el callback la manda como lo haria el navegador del dueño. */
+  let browserCookie = '';
 
-  const callback = (query: Record<string, string>) =>
-    request(app.getHttpServer()).get('/api/auth/google/callback').query(query);
+  const connect = (user: TestUser = owner, businessUrn: string = business.urn) =>
+    request(app.getHttpServer())
+      .post(`/api/businesses/${businessUrn}/google/connect`)
+      .set('Authorization', user.auth)
+      .on('response', (response: { headers: Record<string, unknown> }) => {
+        browserCookie = oauthCookieFrom(response);
+      });
+
+  /** `cookie` permite simular otro navegador (sin la cookie, o con la de otro flujo). */
+  const callback = (query: Record<string, string>, cookie: string = browserCookie) =>
+    request(app.getHttpServer()).get('/api/auth/google/callback').set('Cookie', cookie).query(query);
 
   /** Deja el business con una conexion activa y devuelve el state usado. */
   const establishConnection = async (user: TestUser = owner, businessUrn: string = business.urn) => {
@@ -218,6 +227,60 @@ describe('Google (integracion)', () => {
       const expired = await callback({ code: 'codigo-valido', state }).expect(400);
       expect(expired.body.errorCode).toBe('GOOGLE_INVALID_OAUTH_STATE');
       expect(await connection.collection('google_connections').countDocuments()).toBe(0);
+    });
+
+    it('deja la cookie que liga el flujo al navegador: HttpOnly, SameSite=Lax y solo para el callback', async () => {
+      const response = await connect().expect(201);
+      const raw = (response.headers['set-cookie'] as unknown as string[]).find((value) =>
+        value.startsWith('opinara_google_oauth='),
+      );
+
+      expect(raw).toMatch(/HttpOnly/i);
+      expect(raw).toMatch(/SameSite=Lax/i);
+      expect(raw).toMatch(/Path=\/api\/auth\/google\/callback/);
+      // El nonce viaja solo en la cookie: ni en el cuerpo ni en la base en claro.
+      const nonce = oauthCookieFrom(response).split('=')[1];
+      expect(JSON.stringify(response.body)).not.toContain(nonce);
+      const stored = await connection.collection('oauth_states').findOne({ businessUrn: business.urn });
+      expect(stored?.browserNonceHash).toBe(hash(nonce));
+    });
+
+    it('rechaza el link de consentimiento abierto en otro navegador: no se vincula una cuenta de Google ajena', async () => {
+      // El atacante inicia el flujo en su negocio y le reenvia la URL a la victima.
+      const atacante = await registerUser(app);
+      const negocioAtacante = await createBusiness(app, atacante, { name: 'Negocio del Atacante' });
+      const { body } = await connect(atacante, negocioAtacante.urn).expect(201);
+
+      // La victima autoriza en su navegador, que no tiene la cookie del atacante.
+      const response = await callback({ code: 'codigo-valido', state: stateFromUrl(body.authorizationUrl) }, '').expect(
+        400,
+      );
+
+      expect(response.body.errorCode).toBe('GOOGLE_INVALID_OAUTH_STATE');
+      expect(await connection.collection('google_connections').countDocuments()).toBe(0);
+      // El state quedo consumido: el atacante tampoco puede reusar ese link.
+      expect(await connection.collection('oauth_states').countDocuments()).toBe(0);
+    });
+
+    it('rechaza la cookie de otro flujo', async () => {
+      const otro = await connect().expect(201);
+      const otraCookie = oauthCookieFrom(otro);
+      const { body } = await connect().expect(201);
+
+      await callback({ code: 'codigo-valido', state: stateFromUrl(body.authorizationUrl) }, otraCookie).expect(400);
+      expect(await connection.collection('google_connections').countDocuments()).toBe(0);
+    });
+
+    it('borra la cookie al volver, salga bien o mal', async () => {
+      const { body } = await connect().expect(201);
+      const response = await callback({ code: 'codigo-valido', state: stateFromUrl(body.authorizationUrl) }).expect(
+        200,
+      );
+
+      const raw = (response.headers['set-cookie'] as unknown as string[]).find((value) =>
+        value.startsWith('opinara_google_oauth='),
+      );
+      expect(raw).toMatch(/Expires=Thu, 01 Jan 1970/);
     });
 
     it('el state determina el business: no se puede conectar el negocio de otro', async () => {

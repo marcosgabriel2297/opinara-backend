@@ -30,6 +30,11 @@ export default {
     CorsOrigins: toList(process.env.CORS_ORIGINS),
     /** Detras de un proxy inverso, para que la IP del rate limit sea la del cliente y no la del proxy. */
     TrustProxy: toTrustProxy(process.env.TRUST_PROXY),
+    /**
+     * Secreto del header `x-origin-auth` que agrega Cloudflare. Configurado, la API rechaza lo que
+     * no llega por Cloudflare (ver `OriginAuthMiddleware`).
+     */
+    OriginAuthSecret: process.env.ORIGIN_AUTH_SECRET?.trim() || undefined,
     /** El frontend: a donde apuntan los QR y los links de los mails. */
     PublicAppBaseUrl: (process.env.PUBLIC_APP_BASE_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
   },

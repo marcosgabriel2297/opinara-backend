@@ -16,7 +16,7 @@ import {
   FakeGoogleReviewsAdapter,
   buildGoogleReview,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createBusiness, registerUser } from '../../../test/helpers';
 import { ReviewSyncService } from './services/review-sync.service';
 
 const day = (n: number): Date => new Date(`2026-09-${String(n).padStart(2, '0')}T10:00:00.000Z`);
@@ -51,15 +51,7 @@ describe('Sincronizacion de reviews segun el plan (integracion)', () => {
     const business = await createBusiness(app, owner, { name: `Negocio ${Date.now()}${Math.random()}` });
     businessUrn = business.urn;
 
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    const state = new URL(body.authorizationUrl).searchParams.get('state') ?? '';
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
 
     await request(app.getHttpServer())
       .post(`/api/businesses/${businessUrn}/google/locations/import`)

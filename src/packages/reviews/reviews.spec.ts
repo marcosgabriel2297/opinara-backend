@@ -16,7 +16,7 @@ import {
   FakeGoogleOAuthAdapter,
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
-import { TestUser, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createBusiness, registerUser } from '../../../test/helpers';
 import { MAX_REPLY_LENGTH } from './dtos';
 
 const REVIEW_URN = 'urn:review:aaaaaaaa-0000-4000-8000-000000000001';
@@ -76,15 +76,7 @@ describe('Reviews (integracion)', () => {
     businessUrn = business.urn;
 
     // Conexion de Google y location importada, ya validadas en la fase 3.
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    const state = new URL(body.authorizationUrl).searchParams.get('state') ?? '';
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
 
     const imported = await request(app.getHttpServer())
       .post(`/api/businesses/${businessUrn}/google/locations/import`)

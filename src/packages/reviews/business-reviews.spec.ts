@@ -16,7 +16,7 @@ import {
   FakeGoogleReviewsAdapter,
 } from '../../../test/google.fakes';
 import { TextGenerationRateLimitError } from '@shared/integrations/text-generation/exports';
-import { TestUser, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
+import { TestUser, connectGoogle, createAdmin, createBusiness, registerUser } from '../../../test/helpers';
 import { REPLY_SUGGESTER, ReplySuggester, ReplySuggestionInput } from './services';
 
 /** Doble de la sugerencia: nunca llama a un modelo. */
@@ -70,14 +70,7 @@ describe('Reseñas del negocio, resumen y sugerencias (integracion)', () => {
     const business = await createBusiness(app, owner, { name: 'Cafe de la Esquina' });
     businessUrn = business.urn;
 
-    const { body } = await request(app.getHttpServer())
-      .post(`/api/businesses/${businessUrn}/google/connect`)
-      .set('Authorization', owner.auth)
-      .expect(201);
-    await request(app.getHttpServer())
-      .get('/api/auth/google/callback')
-      .query({ code: 'codigo-valido', state: new URL(body.authorizationUrl).searchParams.get('state') ?? '' })
-      .expect(200);
+    await connectGoogle(app, owner, businessUrn);
     const imported = await request(app.getHttpServer())
       .post(`/api/businesses/${businessUrn}/google/locations/import`)
       .set('Authorization', owner.auth)

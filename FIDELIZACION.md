@@ -66,8 +66,9 @@ tarjeta de café es aceptable, pero queda anotado.
   sucursales (o de dos comercios) en el mismo celular, `/card` sin hash le muestra todas para
   elegir.
 - Muestra: comercio, sucursal y logo, sellos (●●●○○), premio, **el QR personal** y "Agregar a la
-  pantalla de inicio" (instrucciones para iOS y Android; un `manifest` propio con
-  `start_url: /card`).
+  pantalla de inicio": en Android el botón abre el diálogo de instalación del navegador
+  (`card.webmanifest`, con `start_url: /card`); si no lo ofrece, muestra los pasos. En iPhone Apple no
+  permite un botón: siempre son los pasos, y **sin manifest**, para que el ícono guarde el link con el token.
 - **El QR personal no es el token.** Codifica un `memberCode` corto (por ejemplo `OP-7K3F9Q`), que
   solo sirve a alguien autenticado del comercio. Una captura del QR no da acceso a la tarjeta y,
   como el cajero confirma la compra, tampoco suma sellos sola.
@@ -97,6 +98,26 @@ Una pantalla del frontend pensada para usarse cien veces por día: `/loyalty/reg
    deshacer → `POST …/members/{memberCode}/stamp-removals` `{ stamps }`. Baja `stamps` y
    `totalStamps` (es una corrección: esos sellos no existieron), queda en el historial como
    `STAMP_REMOVAL` y se puede deshacer, pero solo un ADMIN. Anda con el programa pausado.
+
+### Premios intermedios y sorpresa
+
+*Agregado el 2026-12-23.* Además del premio final, cada programa puede tener hasta 10 **premios
+intermedios** (`milestones: [{ id, stamps, description, hidden }]`), siempre con menos sellos que el
+final (`LOYALTY_INVALID_MILESTONES`) y uno por sello. Por ejemplo, con 15 sellos: un café a los 5,
+una torta a los 10 y un desayuno al completarla.
+
+- **Un intermedio no gasta sellos** y se canjea una vez por vuelta (`claimedMilestones` en el
+  cliente). El final descuenta `stampsRequired`, vacía `claimedMilestones` y empieza otra vuelta.
+- **El final va último:** con intermedios sin canjear responde `LOYALTY_PENDING_REWARDS`; si no, se
+  perderían. La caja los canjea en orden con el mismo botón.
+- `POST …/redemptions` recibe `{ milestoneId }`; sin él, canjea el final (como antes). El evento de un
+  intermedio lleva `amount: 0` y `milestoneId`. Los dos canjes se pueden deshacer.
+- Al editar, cada intermedio conserva su `id`: así no se vuelve a canjear uno ya entregado.
+- **Sorpresa** (`rewardHidden` en el final, `hidden` en cada intermedio): el cliente ve que hay un
+  premio, pero no cuál es **hasta que lo alcanza**. La descripción no sale del backend hacia el
+  cliente: alta, tarjeta, mails y recordatorios dicen "una sorpresa"
+  (`clientReward()` en `utils/rewards.ts`, el único lugar que lo decide). La caja siempre ve cuál es.
+- Los recordatorios y el mail de premio cuentan para el próximo premio, no solo para el final.
 
 ### Recordatorios por WhatsApp
 
@@ -260,6 +281,8 @@ negocio incluya fidelización (ver "Planes").
 `LOYALTY_PROGRAM_NOT_FOUND`, `LOYALTY_PROGRAM_PAUSED`, `LOYALTY_MEMBER_NOT_FOUND`,
 `LOYALTY_CARD_NOT_FOUND` (token inválido o tarjeta borrada), `LOYALTY_ALREADY_REGISTERED`,
 `LOYALTY_STAMP_COOLDOWN`, `LOYALTY_NOT_ENOUGH_STAMPS`, `LOYALTY_REMOVE_EXCEEDS_STAMPS`,
+`LOYALTY_INVALID_MILESTONES`, `LOYALTY_REWARD_NOT_FOUND`, `LOYALTY_REWARD_ALREADY_CLAIMED`,
+`LOYALTY_PENDING_REWARDS`,
 `LOYALTY_REMINDERS_OPTED_OUT`,
 `LOYALTY_UNDO_NOT_ALLOWED`,
 `LOYALTY_INVALID_PHONE`, `LOYALTY_WRONG_LOCATION`, `LOYALTY_PROGRAM_ALREADY_EXISTS` (la sucursal
@@ -401,7 +424,7 @@ aprobada (categoría *utility*, con el link como botón) y se paga por mensaje.
   `memberCode` en el código de barras y un adaptador por wallet detrás de un puerto.
 - **WhatsApp** para avisar sellos y premios (API de WhatsApp Business: pago y con aprobación de
   Meta).
-- Varios premios por programa, vencimiento de sellos, premio de cumpleaños.
+- Vencimiento de sellos, premio de cumpleaños.
 - Métricas de retorno: cada cuánto vuelve un cliente y cuántos dejan de venir.
 
 ## Decisiones

@@ -9,7 +9,7 @@ import { Business } from '@shared/models/business';
 import config from '../config';
 import * as DTO from '../dtos';
 import { LoyaltyMember, LoyaltyMembersRepository, LoyaltyProgram, RemindersOptOutBy } from '../models';
-import { MEMBER_CODE_PATTERN, todayIn } from '../utils';
+import { MEMBER_CODE_PATTERN, clientReward, nextReward, rewardsOf, todayIn } from '../utils';
 import { LoyaltyProgramsService, OwnedProgram, isOperable } from './loyalty-programs.service';
 import { StaffLoyaltyMember, toStaffMember } from './loyalty-members.service';
 
@@ -23,6 +23,7 @@ export interface LoyaltyReminder {
   member: StaffLoyaltyMember;
   program: { urn: string; locationTitle: string };
   reason: DTO.LoyaltyReminderReason;
+  /** Para el proximo premio, intermedio o final. */
   missingStamps: number;
   /** Dias desde su ultima visita: el ultimo sello o, si no tiene, el alta. */
   daysSinceVisit: number;
@@ -80,7 +81,12 @@ export class LoyaltyRemindersService {
     const now = new Date();
     const { items, total } = await this.membersRepository.reminderCandidates(
       business.urn,
-      programs.map(({ program }) => ({ ...program, inactiveDays: inactiveDaysOf(program) })),
+      programs.map(({ program }) => ({
+        urn: program.urn,
+        stampsRequired: program.stampsRequired,
+        rewardStamps: rewardsOf(program).map((reward) => reward.stamps),
+        inactiveDays: inactiveDaysOf(program),
+      })),
       {
         maxMissing: config.Reminders.MaxMissingStamps,
         today: todayIn(timezone, now),
@@ -174,7 +180,9 @@ export class LoyaltyRemindersService {
     now: Date,
   ): LoyaltyReminder {
     const locationTitle = location?.title ?? '';
-    const missingStamps = program.stampsRequired - member.stamps;
+    // El filtro solo trae tarjetas sin completar: siempre hay un proximo premio.
+    const next = nextReward(rewardsOf(program, member).map(clientReward), member.stamps);
+    const missingStamps = (next?.stamps ?? program.stampsRequired) - member.stamps;
     // La misma cuenta que el filtro: con 1 o 2 de falta y al menos un sello, gana "cerca del premio".
     const reason =
       member.stamps >= 1 && missingStamps <= config.Reminders.MaxMissingStamps
@@ -193,7 +201,7 @@ export class LoyaltyRemindersService {
         stamps: member.stamps,
         stampsRequired: program.stampsRequired,
         missingStamps,
-        rewardDescription: program.rewardDescription,
+        rewardDescription: next?.description ?? '',
         businessName: business.name,
         locationTitle,
         cardUrl: config.CardUrl(this.crypto.decrypt(member.cardToken)),

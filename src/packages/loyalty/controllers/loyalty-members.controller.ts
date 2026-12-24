@@ -35,6 +35,7 @@ export class LoyaltyMembersController {
     return this.service.stamp(business, user, programUrn, memberCode);
   }
 
+  /** Sin `milestoneId`, el premio final. */
   @Post('/programs/:programUrn/members/:memberCode/redemptions')
   @BusinessAccess()
   redeem(
@@ -42,8 +43,9 @@ export class LoyaltyMembersController {
     @GetUser() user: AuthenticatedUser,
     @Param('programUrn') programUrn: string,
     @Param('memberCode') memberCode: string,
+    @Body() body: DTO.RedeemReward,
   ) {
-    return this.service.redeem(business, user, programUrn, memberCode);
+    return this.service.redeem(business, user, programUrn, memberCode, body);
   }
 
   /** Correccion: saca sellos mal puestos cuando ya no se puede deshacer el sello. Solo ADMIN, ni el OWNER. */

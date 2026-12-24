@@ -33,7 +33,7 @@ export interface LoyaltyReport {
     members: number;
     stamps: number;
     redemptions: number;
-    /** Clientes con el premio listo para canjear. */
+    /** Clientes con algun premio listo para canjear, intermedio o final. */
     rewardsPending: number;
   };
   reminders: {
@@ -77,7 +77,16 @@ export class AdminLoyaltyService {
     const rewardReady: FilterQuery<LoyaltyMember> =
       programs.length === 0
         ? { _id: null }
-        : { $or: programs.map((program) => ({ programUrn: program.urn, stamps: { $gte: program.stampsRequired } })) };
+        : {
+            $or: programs.flatMap((program) => [
+              { programUrn: program.urn, stamps: { $gte: program.stampsRequired } },
+              ...(program.milestones ?? []).map((milestone) => ({
+                programUrn: program.urn,
+                stamps: { $gte: milestone.stamps },
+                claimedMilestones: { $ne: milestone.id },
+              })),
+            ]),
+          };
 
     const [
       stampsByWeek,

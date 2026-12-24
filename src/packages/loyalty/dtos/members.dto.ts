@@ -26,6 +26,14 @@ export class ListLoyaltyMembersDto {
   limit?: number;
 }
 
+export class RedeemLoyaltyRewardDto {
+  /** El premio intermedio a canjear. Sin esto, el final. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  milestoneId?: string;
+}
+
 export class RemoveLoyaltyStampsDto {
   /** Cuantos sellos sacar. */
   @IsInt()

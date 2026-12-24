@@ -20,7 +20,15 @@ import {
   LoyaltyProgram,
   RemindersOptOutBy,
 } from '../models';
-import { MEMBER_CODE_PATTERN, generateCardToken, hashCardToken } from '../utils';
+import {
+  LoyaltyReward,
+  LoyaltyRewardStatus,
+  MEMBER_CODE_PATTERN,
+  availableRewards,
+  generateCardToken,
+  hashCardToken,
+  rewardsOf,
+} from '../utils';
 import { LoyaltyCardMailer } from './loyalty-card-mailer.service';
 import { LoyaltyProgramsService, OwnedProgram, isOperable, renderQr } from './loyalty-programs.service';
 
@@ -46,7 +54,10 @@ export interface StaffLoyaltyMember {
   email: string | null;
   stamps: number;
   stampsRequired: number;
+  /** Completo la tarjeta: tiene el premio final. */
   rewardAvailable: boolean;
+  /** Los premios de su tarjeta (los intermedios y el final) y en que esta cada uno. */
+  rewards: LoyaltyReward[];
   totalStamps: number;
   totalRedemptions: number;
   lastStampAt: Date | null;
@@ -83,6 +94,8 @@ export interface LoyaltyActionResult {
   event: PublicLoyaltyEvent;
   /** Este sello completo la tarjeta: la caja lo muestra en grande. */
   rewardReached: boolean;
+  /** El premio que alcanzo con este sello, intermedio o final. */
+  reachedReward: LoyaltyReward | null;
 }
 
 /** Lo que pasa en la caja: buscar, sumar sellos, canjear, corregir y deshacer. */
@@ -158,33 +171,72 @@ export class LoyaltyMembersService {
     const event = await this.recordEvent(business, user, owned, updated, LoyaltyEventType.STAMP, 1);
     await this.programsService.increment(business.urn, program.urn, { stamps: 1 });
 
-    const rewardReached = updated.stamps - 1 < program.stampsRequired && updated.stamps >= program.stampsRequired;
-    if (rewardReached) {
-      await this.cardMailer.send('reward', { business, program, location: owned.location, member: updated });
+    // Un intermedio ya canjeado no se vuelve a festejar (le sacaron sellos y los volvio a sumar).
+    const reachedReward =
+      availableRewards(rewardsOf(program, updated)).find((reward) => reward.stamps === updated.stamps) ?? null;
+    if (reachedReward) {
+      await this.cardMailer.send('reward', {
+        business,
+        program,
+        location: owned.location,
+        member: updated,
+        reward: reachedReward,
+      });
     }
 
-    return { member: this.toStaff(updated, program), event, rewardReached };
+    return {
+      member: this.toStaff(updated, program),
+      event,
+      rewardReached: reachedReward !== null && reachedReward.milestoneId === null,
+      reachedReward,
+    };
   }
 
-  /** Descuenta los sellos del premio; lo que sobra queda en la tarjeta. */
+  /**
+   * Canjea un premio. El final descuenta sus sellos (lo que sobra queda en la tarjeta) y empieza otra
+   * vuelta; un intermedio no gasta sellos. El final va ultimo: si no, los intermedios sin canjear se
+   * perderian.
+   */
   async redeem(
     business: Business,
     user: AuthenticatedUser,
     programUrn: string,
     memberCode: string,
+    { milestoneId }: DTO.RedeemReward,
   ): Promise<LoyaltyActionResult> {
     const owned = await this.operableProgram(business, programUrn);
     const { program } = owned;
     const member = await this.getInProgram(business.urn, program, memberCode);
 
+    const { updated, event } =
+      milestoneId === undefined
+        ? await this.redeemFinal(business, user, owned, member)
+        : await this.redeemMilestone(business, user, owned, member, milestoneId);
+    await this.programsService.increment(business.urn, program.urn, { redemptions: 1 });
+
+    return { member: this.toStaff(updated, program), event, rewardReached: false, reachedReward: null };
+  }
+
+  private async redeemFinal(
+    business: Business,
+    user: AuthenticatedUser,
+    owned: OwnedProgram,
+    member: LoyaltyMember,
+  ): Promise<{ updated: LoyaltyMember; event: PublicLoyaltyEvent }> {
+    const { program } = owned;
+    const milestoneIds = (program.milestones ?? []).map((milestone) => milestone.id);
     const updated = await this.membersRepository.redeem(
       business.urn,
       program.urn,
       member.memberCode,
       program.stampsRequired,
+      milestoneIds,
     );
     if (!updated) {
-      return Exceptions.conflict(Errors.LOYALTY_NOT_ENOUGH_STAMPS);
+      const pending =
+        member.stamps >= program.stampsRequired &&
+        availableRewards(rewardsOf(program, member)).some((reward) => reward.milestoneId !== null);
+      return Exceptions.conflict(pending ? Errors.LOYALTY_PENDING_REWARDS : Errors.LOYALTY_NOT_ENOUGH_STAMPS);
     }
 
     const event = await this.recordEvent(
@@ -194,10 +246,45 @@ export class LoyaltyMembersService {
       updated,
       LoyaltyEventType.REDEMPTION,
       program.stampsRequired,
+      // El canje exige tener todos los de hoy: se suman por si uno se canjeo despues de leer la tarjeta.
+      { claimedMilestones: [...new Set([...(member.claimedMilestones ?? []), ...milestoneIds])] },
     );
-    await this.programsService.increment(business.urn, program.urn, { redemptions: 1 });
+    return { updated, event };
+  }
 
-    return { member: this.toStaff(updated, program), event, rewardReached: false };
+  private async redeemMilestone(
+    business: Business,
+    user: AuthenticatedUser,
+    owned: OwnedProgram,
+    member: LoyaltyMember,
+    milestoneId: string,
+  ): Promise<{ updated: LoyaltyMember; event: PublicLoyaltyEvent }> {
+    const { program } = owned;
+    const milestone = (program.milestones ?? []).find((candidate) => candidate.id === milestoneId);
+    if (!milestone) {
+      return Exceptions.notFound(Errors.LOYALTY_REWARD_NOT_FOUND);
+    }
+
+    const updated = await this.membersRepository.redeemMilestone(
+      business.urn,
+      program.urn,
+      member.memberCode,
+      milestone,
+    );
+    if (!updated) {
+      const status = rewardsOf(program, member).find((reward) => reward.milestoneId === milestoneId)?.status;
+      // Disponible al leerlo y no al canjearlo: otra caja llego antes.
+      return Exceptions.conflict(
+        status === LoyaltyRewardStatus.PENDING
+          ? Errors.LOYALTY_NOT_ENOUGH_STAMPS
+          : Errors.LOYALTY_REWARD_ALREADY_CLAIMED,
+      );
+    }
+
+    const event = await this.recordEvent(business, user, owned, updated, LoyaltyEventType.REDEMPTION, 0, {
+      milestoneId,
+    });
+    return { updated, event };
   }
 
   /**
@@ -224,7 +311,7 @@ export class LoyaltyMembersService {
     const event = await this.recordEvent(business, user, owned, updated, LoyaltyEventType.STAMP_REMOVAL, stamps);
     await this.programsService.increment(business.urn, program.urn, { stamps: -stamps });
 
-    return { member: this.toStaff(updated, program), event, rewardReached: false };
+    return { member: this.toStaff(updated, program), event, rewardReached: false, reachedReward: null };
   }
 
   /**
@@ -316,7 +403,14 @@ export class LoyaltyMembersService {
       case LoyaltyEventType.STAMP:
         return this.membersRepository.undoStamp(businessUrn, event.memberUrn);
       case LoyaltyEventType.REDEMPTION:
-        return this.membersRepository.undoRedemption(businessUrn, event.memberUrn, event.amount);
+        return event.milestoneId
+          ? this.membersRepository.undoMilestoneRedemption(businessUrn, event.memberUrn, event.milestoneId)
+          : this.membersRepository.undoRedemption(
+              businessUrn,
+              event.memberUrn,
+              event.amount,
+              event.claimedMilestones ?? [],
+            );
       case LoyaltyEventType.STAMP_REMOVAL:
         return this.membersRepository.undoStampRemoval(businessUrn, event.memberUrn, event.amount);
     }
@@ -359,6 +453,7 @@ export class LoyaltyMembersService {
     member: LoyaltyMember,
     type: LoyaltyEventType,
     amount: number,
+    redemption: Pick<LoyaltyEvent, 'milestoneId' | 'claimedMilestones'> = {},
   ): Promise<PublicLoyaltyEvent> {
     // El saldo de verdad es el del miembro, que ya se actualizo. Si el historial falla, se avisa en
     // el log y la caja sigue: lo unico que se pierde es poder deshacer esta accion.
@@ -371,6 +466,7 @@ export class LoyaltyMembersService {
         memberUrn: member.urn,
         type,
         amount,
+        ...redemption,
         byUserUrn: user.urn,
       });
     } catch (error) {
@@ -404,6 +500,7 @@ export function toStaffMember(member: LoyaltyMember, program: LoyaltyProgram): S
     stamps: member.stamps,
     stampsRequired: program.stampsRequired,
     rewardAvailable: member.stamps >= program.stampsRequired,
+    rewards: rewardsOf(program, member),
     totalStamps: member.totalStamps,
     totalRedemptions: member.totalRedemptions,
     lastStampAt: member.lastStampAt ?? null,

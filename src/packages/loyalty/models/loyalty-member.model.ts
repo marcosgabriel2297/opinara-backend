@@ -107,6 +107,10 @@ export class LoyaltyMember implements Entity {
   @Prop({ required: true, default: 0, min: 0 })
   stamps!: number;
 
+  /** Los premios intermedios (su `id`) que ya canjeo en esta vuelta. Se vacia al canjear el final. */
+  @Prop({ type: [String], required: false })
+  claimedMilestones?: string[];
+
   @Prop({ required: true, default: 0 })
   totalStamps!: number;
 

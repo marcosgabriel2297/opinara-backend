@@ -1,3 +1,5 @@
+import { randomUUID } from 'crypto';
+
 import { Injectable } from '@nestjs/common';
 import { toDataURL } from 'qrcode';
 
@@ -13,6 +15,7 @@ import config from '../config';
 import * as DTO from '../dtos';
 import {
   LOYALTY_PROGRAM_ENTITY,
+  LoyaltyMilestone,
   LoyaltyProgram,
   LoyaltyProgramStats,
   LoyaltyProgramStatus,
@@ -26,6 +29,10 @@ export interface PublicLoyaltyProgram {
   status: LoyaltyProgramStatus;
   stampsRequired: number;
   rewardDescription: string;
+  /** Premio sorpresa: el cliente no sabe cual es hasta alcanzarlo. */
+  rewardHidden: boolean;
+  /** Premios intermedios, ordenados por sellos. */
+  milestones: LoyaltyMilestone[];
   terms: string | null;
   stampCooldownMinutes: number;
   /** La plantilla del recordatorio que se usa: la propia o, si no escribio una, la recomendada. */
@@ -55,6 +62,35 @@ export const renderQr = (content: string): Promise<string> =>
     width: config.Qr.Width,
     margin: config.Qr.Margin,
   });
+
+/**
+ * Los premios intermedios como se guardan: ordenados y con `id`. Se conserva el de los que ya
+ * existian (cada uno una sola vez), para no olvidar quien los canjeo.
+ */
+function toMilestones(
+  payload: DTO.Milestone[],
+  stampsRequired: number,
+  current: LoyaltyMilestone[] = [],
+): LoyaltyMilestone[] {
+  const known = new Set(current.map((milestone) => milestone.id));
+  const milestones = payload
+    .map(({ id, stamps, description, hidden }) => ({
+      id: id !== undefined && known.delete(id) ? id : randomUUID(),
+      stamps,
+      description,
+      hidden: hidden ?? false,
+    }))
+    .sort((a, b) => a.stamps - b.stamps);
+
+  assertBeforeFinal(milestones, stampsRequired);
+  return milestones;
+}
+
+function assertBeforeFinal(milestones: LoyaltyMilestone[], stampsRequired: number): void {
+  if (milestones.some((milestone) => milestone.stamps >= stampsRequired)) {
+    Exceptions.badRequest(Errors.LOYALTY_INVALID_MILESTONES);
+  }
+}
 
 /** Un programa con su sucursal, ya validado como del negocio. */
 export interface OwnedProgram {
@@ -90,6 +126,9 @@ export class LoyaltyProgramsService {
       Exceptions.conflict(Errors.LOYALTY_PROGRAM_ALREADY_EXISTS);
     }
 
+    const stampsRequired = payload.stampsRequired ?? config.Program.DefaultStampsRequired;
+    const milestones = toMilestones(payload.milestones ?? [], stampsRequired);
+
     const slug = slugify(payload.slug ?? location.title);
     if (slug.length < 2) {
       Exceptions.badRequest(Errors.SLUG_NOT_DERIVABLE);
@@ -106,8 +145,10 @@ export class LoyaltyProgramsService {
         locationUrn: location.urn,
         slug,
         status: LoyaltyProgramStatus.ACTIVE,
-        stampsRequired: payload.stampsRequired ?? config.Program.DefaultStampsRequired,
+        stampsRequired,
         rewardDescription: payload.rewardDescription,
+        rewardHidden: payload.rewardHidden ?? false,
+        milestones,
         terms: payload.terms || undefined,
         stampCooldownMinutes: payload.stampCooldownMinutes ?? config.Program.DefaultStampCooldownMinutes,
         stats: { members: 0, stamps: 0, redemptions: 0 },
@@ -129,7 +170,7 @@ export class LoyaltyProgramsService {
   }
 
   /**
-   * Cambia el premio, los sellos, las condiciones, el tiempo minimo, el recordatorio o pausa el programa. Cambiar
+   * Cambia los premios, los sellos, las condiciones, el tiempo minimo, el recordatorio o pausa el programa. Cambiar
    * `stampsRequired` rige para todas las tarjetas, tambien las que ya tienen sellos.
    */
   async update(business: Business, urn: string, payload: DTO.UpdateProgram): Promise<PublicLoyaltyProgram> {
@@ -140,6 +181,14 @@ export class LoyaltyProgramsService {
     if (payload.status !== undefined) set.status = payload.status;
     if (payload.rewardDescription !== undefined) set.rewardDescription = payload.rewardDescription;
     if (payload.stampsRequired !== undefined) set.stampsRequired = payload.stampsRequired;
+    if (payload.rewardHidden !== undefined) set.rewardHidden = payload.rewardHidden;
+    // Los intermedios van siempre antes del final, cambie uno, el otro o los dos.
+    const stampsRequired = payload.stampsRequired ?? program.stampsRequired;
+    if (payload.milestones !== undefined) {
+      set.milestones = toMilestones(payload.milestones, stampsRequired, program.milestones);
+    } else {
+      assertBeforeFinal(program.milestones ?? [], stampsRequired);
+    }
     if (payload.stampCooldownMinutes !== undefined) set.stampCooldownMinutes = payload.stampCooldownMinutes;
     if (payload.terms !== undefined) {
       if (payload.terms === '') unset.terms = '';
@@ -218,6 +267,8 @@ export class LoyaltyProgramsService {
       status: program.status,
       stampsRequired: program.stampsRequired,
       rewardDescription: program.rewardDescription,
+      rewardHidden: program.rewardHidden ?? false,
+      milestones: program.milestones ?? [],
       terms: program.terms ?? null,
       stampCooldownMinutes: program.stampCooldownMinutes,
       reminderMessage: program.reminderMessage ?? config.Reminders.DefaultMessage,

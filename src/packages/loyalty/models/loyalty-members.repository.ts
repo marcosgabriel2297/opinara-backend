@@ -85,11 +85,45 @@ export class LoyaltyMembersRepository extends DatabaseRepository<LoyaltyMember> 
     );
   }
 
-  /** Descuenta los sellos del premio solo si alcanzan: un canje doble no deja el saldo negativo. */
-  redeem(businessUrn: string, programUrn: string, memberCode: string, stamps: number): Promise<LoyaltyMember | null> {
+  /**
+   * El premio final: descuenta sus sellos solo si alcanzan (un canje doble no deja el saldo negativo)
+   * y si ya canjeo todos los intermedios, y empieza otra vuelta de la tarjeta.
+   */
+  redeem(
+    businessUrn: string,
+    programUrn: string,
+    memberCode: string,
+    stamps: number,
+    milestoneIds: string[],
+  ): Promise<LoyaltyMember | null> {
     return this.updateOne(
-      { businessUrn, programUrn, memberCode, stamps: { $gte: stamps } },
-      { $inc: { stamps: -stamps, totalRedemptions: 1 } },
+      {
+        businessUrn,
+        programUrn,
+        memberCode,
+        stamps: { $gte: stamps },
+        ...(milestoneIds.length > 0 ? { claimedMilestones: { $all: milestoneIds } } : {}),
+      },
+      { $inc: { stamps: -stamps, totalRedemptions: 1 }, $set: { claimedMilestones: [] } },
+    );
+  }
+
+  /** Un premio intermedio: no gasta sellos y se canjea una vez por vuelta, aunque lo pidan dos cajas a la vez. */
+  redeemMilestone(
+    businessUrn: string,
+    programUrn: string,
+    memberCode: string,
+    milestone: { id: string; stamps: number },
+  ): Promise<LoyaltyMember | null> {
+    return this.updateOne(
+      {
+        businessUrn,
+        programUrn,
+        memberCode,
+        stamps: { $gte: milestone.stamps },
+        claimedMilestones: { $ne: milestone.id },
+      },
+      { $inc: { totalRedemptions: 1 }, $push: { claimedMilestones: milestone.id } },
     );
   }
 
@@ -101,8 +135,23 @@ export class LoyaltyMembersRepository extends DatabaseRepository<LoyaltyMember> 
     );
   }
 
-  undoRedemption(businessUrn: string, urn: string, stamps: number): Promise<LoyaltyMember | null> {
-    return this.updateOne({ businessUrn, urn }, { $inc: { stamps, totalRedemptions: -1 } });
+  undoRedemption(
+    businessUrn: string,
+    urn: string,
+    stamps: number,
+    claimedMilestones: string[],
+  ): Promise<LoyaltyMember | null> {
+    return this.updateOne(
+      { businessUrn, urn },
+      { $inc: { stamps, totalRedemptions: -1 }, $set: { claimedMilestones } },
+    );
+  }
+
+  undoMilestoneRedemption(businessUrn: string, urn: string, milestoneId: string): Promise<LoyaltyMember | null> {
+    return this.updateOne(
+      { businessUrn, urn, claimedMilestones: milestoneId },
+      { $inc: { totalRedemptions: -1 }, $pull: { claimedMilestones: milestoneId } },
+    );
   }
 
   /**
@@ -128,9 +177,10 @@ export class LoyaltyMembersRepository extends DatabaseRepository<LoyaltyMember> 
   /**
    * A quienes se recomienda recordarles (ver `config.Reminders`), con dos motivos:
    *
-   * - **Cerca del premio**: les faltan entre 1 y `maxMissing` sellos y su ultimo sello fue antes de
+   * - **Cerca del premio**: les faltan entre 1 y `maxMissing` sellos para alguno (`rewardStamps`: los
+   *   intermedios y el final) y su ultimo sello fue antes de
    *   `today` (fecha `YYYY-MM-DD` en `timezone`: al cliente que esta en la caja no se le escribe).
-   * - **No viene**: les faltan mas (o tienen 0) y su ultima visita (el ultimo sello o, si no tiene,
+   * - **No viene**: les faltan mas (o tienen 0), sin haber completado la tarjeta, y su ultima visita (el ultimo sello o, si no tiene,
    *   el alta) fue hace `inactiveDays` dias o mas.
    *
    * En los dos casos: no pidieron dejar de recibirlos y no se les mando uno desde esa ultima visita
@@ -138,7 +188,7 @@ export class LoyaltyMembersRepository extends DatabaseRepository<LoyaltyMember> 
    */
   async reminderCandidates(
     businessUrn: string,
-    programs: { urn: string; stampsRequired: number; inactiveDays: number }[],
+    programs: { urn: string; stampsRequired: number; rewardStamps: number[]; inactiveDays: number }[],
     options: {
       maxMissing: number;
       today: string;
@@ -151,13 +201,15 @@ export class LoyaltyMembersRepository extends DatabaseRepository<LoyaltyMember> 
   ): Promise<{ items: LoyaltyMember[]; total: number }> {
     const lastVisit = { $ifNull: ['$lastStampAt', '$createdAt'] };
     const branches: FilterQuery<LoyaltyMember>[] = programs.flatMap((program) => {
-      const nearFrom = Math.max(1, program.stampsRequired - options.maxMissing);
+      const balances = Array.from({ length: program.stampsRequired }, (_, stamps) => stamps);
+      const isNear = (stamps: number) =>
+        stamps >= 1 && program.rewardStamps.some((reward) => reward > stamps && reward - stamps <= options.maxMissing);
       return [
         ...(options.reasons.nearReward
           ? [
               {
                 programUrn: program.urn,
-                stamps: { $gte: nearFrom, $lt: program.stampsRequired },
+                stamps: { $in: balances.filter(isNear) },
                 lastStampAt: { $ne: null },
                 $expr: {
                   $lt: [
@@ -172,7 +224,7 @@ export class LoyaltyMembersRepository extends DatabaseRepository<LoyaltyMember> 
           ? [
               {
                 programUrn: program.urn,
-                stamps: { $lt: nearFrom },
+                stamps: { $in: balances.filter((stamps) => !isNear(stamps)) },
                 $expr: {
                   $lte: [lastVisit, new Date(options.now.getTime() - program.inactiveDays * DAY_MS)],
                 },

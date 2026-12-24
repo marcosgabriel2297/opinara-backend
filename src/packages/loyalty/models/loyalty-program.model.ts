@@ -26,6 +26,27 @@ export class LoyaltyProgramStats {
 
 const LoyaltyProgramStatsSchema = SchemaFactory.createForClass(LoyaltyProgramStats);
 
+/** Un premio intermedio: se alcanza antes de completar la tarjeta y no gasta sellos. */
+@Schema({ _id: false })
+export class LoyaltyMilestone {
+  /** Fijo aunque se edite: es lo que se anota cuando un cliente lo canjea. */
+  @Prop({ required: true })
+  id!: string;
+
+  /** Con cuantos sellos se alcanza: menos que `stampsRequired`. */
+  @Prop({ required: true })
+  stamps!: number;
+
+  @Prop({ required: true, trim: true })
+  description!: string;
+
+  /** Sorpresa: el cliente no sabe cual es hasta alcanzarlo. */
+  @Prop({ required: true, default: false })
+  hidden!: boolean;
+}
+
+const LoyaltyMilestoneSchema = SchemaFactory.createForClass(LoyaltyMilestone);
+
 /**
  * Programa de fidelizacion de una sucursal: "con N sellos, tal premio". Uno por sucursal; la
  * tarjeta de un cliente vale solo en la sucursal de su programa.
@@ -54,6 +75,14 @@ export class LoyaltyProgram implements Entity {
   /** "Un café gratis". */
   @Prop({ required: true, trim: true })
   rewardDescription!: string;
+
+  /** El premio final es sorpresa: el cliente no sabe cual es hasta completar la tarjeta. */
+  @Prop({ required: false })
+  rewardHidden?: boolean;
+
+  /** Premios intermedios, ordenados por sellos. Los programas anteriores no lo tienen. */
+  @Prop({ type: [LoyaltyMilestoneSchema], required: false })
+  milestones?: LoyaltyMilestone[];
 
   /** Condiciones en texto libre ("no acumulable con otras promociones"). */
   @Prop({ required: false, trim: true })

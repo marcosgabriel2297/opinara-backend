@@ -16,10 +16,20 @@ import {
   LOYALTY_MEMBER_ENTITY,
   LoyaltyMember,
   LoyaltyMembersRepository,
+  LoyaltyProgram,
   LoyaltyProgramsRepository,
   RemindersOptOutBy,
 } from '../models';
-import { CARD_TOKEN_PATTERN, generateCardToken, generateMemberCode, hashCardToken, normalizePhone } from '../utils';
+import {
+  CARD_TOKEN_PATTERN,
+  ClientLoyaltyReward,
+  clientReward,
+  generateCardToken,
+  generateMemberCode,
+  hashCardToken,
+  normalizePhone,
+  rewardsOf,
+} from '../utils';
 import { LoyaltyCardMailer } from './loyalty-card-mailer.service';
 import { OwnedProgram, isOperable, renderQr } from './loyalty-programs.service';
 
@@ -27,7 +37,14 @@ import { OwnedProgram, isOperable, renderQr } from './loyalty-programs.service';
 export interface PublicLoyaltySignup {
   business: { name: string; slug: string; logoUpdatedAt: Date | null };
   location: { title: string };
-  program: { rewardDescription: string; stampsRequired: number; terms: string | null };
+  program: {
+    /** El premio final. Si es sorpresa, no dice cual es. */
+    rewardDescription: string;
+    stampsRequired: number;
+    /** Los intermedios y el final, en orden. */
+    rewards: ClientLoyaltyReward[];
+    terms: string | null;
+  };
   termsVersion: string;
 }
 
@@ -36,8 +53,11 @@ export interface PublicLoyaltyCard {
   business: { name: string; slug: string; logoUpdatedAt: Date | null };
   location: { title: string };
   program: {
+    /** El premio final. Si es sorpresa, no dice cual es hasta que completa la tarjeta. */
     rewardDescription: string;
     stampsRequired: number;
+    /** Los intermedios y el final, en orden y en que esta cada uno para este cliente. */
+    rewards: ClientLoyaltyReward[];
     terms: string | null;
     /** Si se pueden sumar sellos ahora. Pausado (o fuera del plan), la tarjeta se ve igual. */
     active: boolean;
@@ -90,7 +110,7 @@ export class PublicLoyaltyService {
       business: this.publicBusiness(business),
       location: { title: location?.title ?? '' },
       program: {
-        rewardDescription: program.rewardDescription,
+        ...this.publicRewards(program),
         stampsRequired: program.stampsRequired,
         terms: program.terms ?? null,
       },
@@ -181,7 +201,7 @@ export class PublicLoyaltyService {
       business: this.publicBusiness(business),
       location: { title: location?.title ?? '' },
       program: {
-        rewardDescription: program.rewardDescription,
+        ...this.publicRewards(program, member),
         stampsRequired: program.stampsRequired,
         terms: program.terms ?? null,
         active: this.isOpen({ business, program, location }),
@@ -287,6 +307,15 @@ export class PublicLoyaltyService {
       hasFeature(resolved.business.plan, Feature.LOYALTY) &&
       isOperable(resolved)
     );
+  }
+
+  /** Los premios como los puede ver el cliente: los sorpresa que no alcanzo, sin su descripcion. */
+  private publicRewards(
+    program: LoyaltyProgram,
+    member?: LoyaltyMember,
+  ): { rewardDescription: string; rewards: ClientLoyaltyReward[] } {
+    const rewards = rewardsOf(program, member).map(clientReward);
+    return { rewardDescription: rewards.at(-1)?.description ?? '', rewards };
   }
 
   private publicBusiness(business: Business): PublicLoyaltySignup['business'] {

@@ -16,6 +16,8 @@ import {
   LoyaltyProgram,
   LoyaltyProgramStatus,
   RemindersOptOutBy,
+  availableRewards,
+  rewardsOf,
 } from '@packages/loyalty';
 
 import * as DTO from '../dtos';
@@ -43,6 +45,7 @@ export interface AdminLoyaltyMember {
   };
   location: { urn: string; title: string } | null;
   stamps: number;
+  /** Tiene algun premio para canjear, intermedio o final. */
   rewardAvailable: boolean;
   totalStamps: number;
   totalRedemptions: number;
@@ -218,7 +221,7 @@ export class AdminLoyaltyMembersService {
         },
         location: location ? { urn: location.urn, title: location.title } : null,
         stamps: member.stamps,
-        rewardAvailable: program !== undefined && member.stamps >= program.stampsRequired,
+        rewardAvailable: program !== undefined && availableRewards(rewardsOf(program, member)).length > 0,
         totalStamps: member.totalStamps,
         totalRedemptions: member.totalRedemptions,
         lastStampAt: member.lastStampAt ?? null,

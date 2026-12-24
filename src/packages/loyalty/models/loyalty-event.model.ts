@@ -37,9 +37,17 @@ export class LoyaltyEvent implements Entity {
   @Prop({ required: true, enum: LoyaltyEventType })
   type!: LoyaltyEventType;
 
-  /** Sellos que movio: 1 en un sello, los que pide el premio en un canje, los que se sacaron en una correccion. */
+  /** Sellos que movio: 1 en un sello, los que pide el premio en un canje (0 si es intermedio: no gasta), los que se sacaron en una correccion. */
   @Prop({ required: true })
   amount!: number;
+
+  /** En el canje de un premio intermedio, cual fue. */
+  @Prop({ required: false })
+  milestoneId?: string;
+
+  /** En el canje del premio final, los intermedios que tenia canjeados: se devuelven al deshacerlo. */
+  @Prop({ type: [String], required: false, default: undefined })
+  claimedMilestones?: string[];
 
   /** Quien lo hizo desde la caja. */
   @Prop({ required: true })

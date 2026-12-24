@@ -14,6 +14,8 @@ export default {
     DefaultStampsRequired: 5,
     MinStampsRequired: 2,
     MaxStampsRequired: 20,
+    /** Premios intermedios, ademas del final. */
+    MaxMilestones: 10,
     /** Tiempo minimo entre dos sellos del mismo cliente: evita el doble toque y el sello "de regalo". */
     DefaultStampCooldownMinutes: 10,
     MaxStampCooldownMinutes: 24 * 60,
@@ -25,7 +27,7 @@ export default {
    * sobre su tarjeta.
    */
   Reminders: {
-    /** Se recomienda recordarle a quien le faltan 1 o 2 sellos para el premio. */
+    /** Se recomienda recordarle a quien le faltan 1 o 2 sellos para un premio (intermedio o final). */
     MaxMissingStamps: 2,
     /** Dias sin venir para recomendar el "te extrañamos". Lo elige cada sucursal. */
     DefaultInactiveDays: 20,

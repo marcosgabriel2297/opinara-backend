@@ -6,6 +6,7 @@ import { Business } from '@shared/models/business';
 import { Location } from '@packages/locations';
 
 import { LoyaltyMember, LoyaltyProgram } from '../models';
+import { LoyaltyReward, rewardsLine } from '../utils';
 import { CardMailContext, cardLinkMail, rewardMail, welcomeMail } from './loyalty-mails';
 
 export type CardMailKind = 'welcome' | 'link' | 'reward';
@@ -31,10 +32,17 @@ export class LoyaltyCardMailer {
 
   async send(
     kind: CardMailKind,
-    target: { business: Business; program: LoyaltyProgram; location: Location | null; member: LoyaltyMember },
+    target: {
+      business: Business;
+      program: LoyaltyProgram;
+      location: Location | null;
+      member: LoyaltyMember;
+      /** El que acaba de alcanzar, en el mail del premio. */
+      reward?: LoyaltyReward;
+    },
     cardToken?: string,
   ): Promise<void> {
-    const { business, program, location, member } = target;
+    const { business, program, location, member, reward } = target;
     if (!member.email) return;
 
     try {
@@ -44,7 +52,8 @@ export class LoyaltyCardMailer {
           name: member.name,
           businessName: business.name,
           locationTitle: location?.title ?? '',
-          rewardDescription: program.rewardDescription,
+          rewardsLine: rewardsLine(program),
+          reward,
           stampsRequired: program.stampsRequired,
           cardToken: cardToken ?? this.crypto.decrypt(member.cardToken),
         }),

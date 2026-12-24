@@ -1,5 +1,20 @@
-import { Transform } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 
 import config from '../config';
 import { LoyaltyProgramStatus } from '../models';
@@ -8,6 +23,30 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 
 /** Texto libre en el que cada `{...}` es una de las variables de `config.Reminders.Placeholders`. */
 export const REMINDER_MESSAGE_PATTERN = new RegExp(`^(?:[^{}]|\\{(?:${config.Reminders.Placeholders.join('|')})\\})*$`);
+
+export class LoyaltyMilestoneDto {
+  /** El de un premio que ya existe, para editarlo sin perder quien lo canjeo. Uno nuevo va sin `id`. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  id?: string;
+
+  /** Menos que los del premio final: eso lo valida el servicio, que conoce los dos. */
+  @IsInt()
+  @Min(1)
+  @Max(config.Program.MaxStampsRequired - 1)
+  stamps!: number;
+
+  @Transform(trim)
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  description!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  hidden?: boolean;
+}
 
 export class CreateLoyaltyProgramDto {
   /** Un programa por sucursal. */
@@ -28,6 +67,22 @@ export class CreateLoyaltyProgramDto {
   @MinLength(2)
   @MaxLength(80)
   rewardDescription!: string;
+
+  /** Premio sorpresa: el cliente no sabe cual es hasta alcanzarlo. */
+  @IsOptional()
+  @IsBoolean()
+  rewardHidden?: boolean;
+
+  /** Los premios intermedios, todos: reemplaza a los que haya. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(config.Program.MaxMilestones)
+  @ArrayUnique((milestone: LoyaltyMilestoneDto) => milestone?.stamps, {
+    message: 'milestones must have different stamps',
+  })
+  @ValidateNested({ each: true })
+  @Type(() => LoyaltyMilestoneDto)
+  milestones?: LoyaltyMilestoneDto[];
 
   @IsOptional()
   @IsInt()
@@ -60,6 +115,22 @@ export class UpdateLoyaltyProgramDto {
   @MinLength(2)
   @MaxLength(80)
   rewardDescription?: string;
+
+  /** Premio sorpresa: el cliente no sabe cual es hasta alcanzarlo. */
+  @IsOptional()
+  @IsBoolean()
+  rewardHidden?: boolean;
+
+  /** Los premios intermedios, todos: reemplaza a los que haya. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(config.Program.MaxMilestones)
+  @ArrayUnique((milestone: LoyaltyMilestoneDto) => milestone?.stamps, {
+    message: 'milestones must have different stamps',
+  })
+  @ValidateNested({ each: true })
+  @Type(() => LoyaltyMilestoneDto)
+  milestones?: LoyaltyMilestoneDto[];
 
   @IsOptional()
   @IsInt()
